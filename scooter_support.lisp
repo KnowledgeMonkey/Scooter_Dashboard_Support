@@ -1589,8 +1589,8 @@
             (0x33 app-f-33) (0x35 app-f-35) (0x31 app-f-31) (0x40 app-f-40)
             (_ nil))
         (match reg
-            (0xb4 app-f-b4) (0xb0 app-f-b0) (0x7b app-f-7b) (0x1a app-f-1a)
-            (0x25 app-f-25) (0x3b app-f-3b) (0x75 app-f-75) (0xda app-f-da)
+            (0xb4 app-f-b4) (0xb0 app-f-b0) (0x7b app-f-7b)
+            (0x25 app-f-25) (0x75 app-f-75)
             (_ nil))))
     ; A prepared Ninebot reply has nine bytes of framing around the requested data.
     (if (and buf (= (buflen buf) (+ pend-n 9))) buf)
@@ -1599,7 +1599,7 @@
 ; one buffer per app answer size that can occur - never resized, never allocated
 (defun combo-buf (al)
     (cond ((= al 11) combo11) ((= al 13) combo13) ((= al 15) combo15)
-          ((= al 21) combo21) ((= al 39) combo39) ((= al 61) combo61) (t nil))
+          ((= al 39) combo39) ((= al 61) combo61) (t nil))
 )
 
 (defun send-dash-and-app ()
@@ -1609,49 +1609,28 @@
         {
             (setq app-pend false)
             (seal-dash-frame)
-            (if app-pend2
-                ; both slots full - build the pair onto the end of the dash frame
-                ; and send the lot as one transmission
+            (var dl (buflen tx-frame))
+            (if (or (eq ab nil) (!= (bufget-u8 ab 0) 0x5a))
                 {
+                    (var both app-pend2)
                     (setq app-pend2 false)
-                    (var dl (buflen tx-frame))
-                    (var l1 (app-fr-len pend-n))
-                    (var cb (array-create (+ dl l1 (app-fr-len pend2-n))))
-                    (trap {
+                    (var pos (+ dl (app-fr-len pend-n)))
+                    (var cb (array-create (if both (+ pos (app-fr-len pend2-n)) pos)))
+                    (var res (trap {
                         (bufcpy cb 0 tx-frame 0 dl)
                         (build-app-frame-from cb dl pend-dev pend-reg pend-n (= pend-dev 0x22))
-                        (build-app-frame-from cb (+ dl l1) pend2-dev pend2-reg pend2-n
-                                              (= pend2-dev 0x22))
-                        (uart-write cb)
-                    })
+                        (if both (build-app-frame-from cb pos pend2-dev pend2-reg pend2-n (= pend2-dev 0x22)))
+                    }))
+                    (uart-write (if (eq (first res) 'exit-ok) cb tx-frame))
                     (free cb)
                 }
-            (if (eq ab nil)
-                ; no prepared buffer for this one, so build it straight onto the
-                ; end of the dash frame rather than sending it after: two writes
-                ; are two transmissions, and it is transmissions that cost lever
-                ; data on a half-duplex bus, not bytes
-                {
-                    (var dl (buflen tx-frame))
-                    (var cb (array-create (+ dl (app-fr-len pend-n))))
-                    (trap {
+                (let ((cb (combo-buf (buflen ab))))
+                    {
                         (bufcpy cb 0 tx-frame 0 dl)
-                        (build-app-frame-from cb dl pend-dev pend-reg pend-n (= pend-dev 0x22))
+                        (bufcpy cb dl ab 0 (buflen ab))
                         (uart-write cb)
                     })
-                    (free cb)
-                }
-                (let ((cb (combo-buf (buflen ab))) (dl (buflen tx-frame)))
-                    (if (eq cb nil)
-                        { (uart-write tx-frame) (uart-write ab) }
-                        {
-                            (bufcpy cb 0 tx-frame 0 dl)
-                            (bufcpy cb dl ab 0 (buflen ab))
-                            (uart-write cb)
-                        }
-                    )
-                )
-            ))
+            )
         }
     )
 )
@@ -1734,11 +1713,7 @@
         ; 0x7A is Reserved in the Ninebot protocol, so it is free for a proper
         ; headlight switch. Note that changing the headlight ends the BLE
         ; session on this hardware whatever triggers it - see docs/ninedash.md
-        ((= reg 0x7a) (let ((v (!= val 0)))
-            (if (not (eq v light)) {
-                (setq light v)
-                (app-refresh-7b)
-            })))
+        ((or (= reg 0x7a) (= reg 0x76) (= reg 0x90)) (setq light (!= val 0)))
         ((= reg 0x7c) (let ((v (and (!= val 0) cruise-allow)))
             (if (not (eq v cruise-enabled)) {
                 (setq cruise-enabled v)
@@ -1764,12 +1739,6 @@
                 (setq unlock u)
                 (app-todo+ 16)
             })))
-        ((= reg 0x76) (let ((v (!= val 0)))
-            (if (not (eq v light)) {
-                (setq light v)
-                (app-refresh-7b)
-            })))
-        ((= reg 0x90) (setq light (!= val 0)))
         ; 0x79 powerdown: the dashboard is powered separately from a VESC, so
         ; this turns it off the same way the appUI button and a long press do,
         ; rather than cutting the whole vehicle
@@ -2242,16 +2211,20 @@
 (defun drive-mark (value)
     (and (eeprom-store-i 119 value) (= (or (eeprom-read-i 119) -1) value)))
 (defun wait-drive (state) { (setq drive-tick (systime)) (setq drive-hold state) })
-(defun finish-drive () (if (drive-mark 0) (wait-drive 'neutral)))
+(defun finish-drive ()
+    (if (drive-mark 0) { (setq ramp-level 0.0) (wait-drive 'neutral) }))
 
 (defun resume-drive ()
     (let ((mark (eeprom-read-i 119)))
-        (if (and mark (>= mark 19760) (<= mark 19763)) {
+        ; Never treat a legacy serial word as a completed motor transaction.
+        (if (or (and mark (!= mark 0)) (> (or (eeprom-read-i 118) 0) 1)) {
             (guard-drive)
-            (var mode (bitwise-and mark 2))
-            (var dir (bitwise-and mark 1))
-            (if (or (drive-pair mode dir) (drive-pair (- 2 mode) (- 1 dir)))
-                (finish-drive))
+            (if (and mark (>= mark 19760) (<= mark 19763) (<= (or (eeprom-read-i 118) 0) 1)) {
+                (var mode (bitwise-and mark 2))
+                (var dir (bitwise-and mark 1))
+                (if (or (drive-pair mode dir) (drive-pair (- 2 mode) (- 1 dir)))
+                    (finish-drive))
+            })
         })))
 
 (defun switch-drive ()
@@ -2280,8 +2253,7 @@
             { (guard-drive) (wait-drive 'release) })))
 
 (defun update-drive-hold () {
-    (if (and (> drive-notice 0) (>= (secs-since drive-notice-time) 1.0))
-        (setq drive-notice 0))
+    ; The dash renderer expires the notice. Failed sensor reads restart the neutral interval.
     (cond
         ((eq drive-hold 'release)
             (if (or (not bldc-shortcut) (not (eq lock drive-locked)) (not (drive-stopped))
@@ -2289,8 +2261,9 @@
                 (wait-drive 'neutral)
                 (switch-drive)))
         ((eq drive-hold 'neutral)
-            (if (drive-idle)
-                (if (>= (secs-since drive-tick) 1.0) (setq drive-hold nil))
+            (if (eq (trap (drive-idle)) '(exit-ok t))
+                (if (>= (secs-since drive-tick) 1.0)
+                    { (setq drive-hold nil) (send-data "drive Neutral confirmed; check lock and kick-start") })
                 (setq drive-tick (systime)))))
 })
 
@@ -2739,11 +2712,8 @@
                     (def app-f-b0 (array-create 61))
                     (def app-f-b4 (array-create 15))
                     (def app-f-7b (array-create 15))
-                    (def app-f-1a (array-create 11))
                     (def app-f-25 (array-create 11))
-                    (def app-f-3b (array-create 11))
                     (def app-f-75 (array-create 11))
-                    (def app-f-da (array-create 21))
                     (def app-f-33 (array-create 13)) ; the BMS reads, also prepared
                     (def app-f-35 (array-create 11))
                     (def app-f-31 (array-create 11))
@@ -2764,9 +2734,6 @@
             (app-build-serial)
             (app-build-pin)
             (if (!= model 1) {
-                (build-app-frame app-f-1a 0x1a 2) ; constant, built once
-                (build-app-frame app-f-da 0xda 12)
-                (build-app-frame app-f-3b 0x3b 2) ; constant zero, so also once
                 ; empty until the app first asks for it, and an empty buffer is
                 ; also an empty checksum - so seal it once here
                 (build-app-frame app-f-b0 0xb0 52)
@@ -2814,7 +2781,6 @@
                         (def combo11 (array-create (+ dl 11)))
                         (def combo13 (array-create (+ dl 13)))
                         (def combo15 (array-create (+ dl 15)))
-                        (def combo21 (array-create (+ dl 21)))
                         (def combo39 (array-create (+ dl 39)))
                         (def combo61 (array-create (+ dl 61)))
                     }

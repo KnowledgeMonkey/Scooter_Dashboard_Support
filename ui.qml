@@ -44,11 +44,15 @@ Item {
 
     function showDriveMessage(message) {
         if (message === "drive BLDC" || message === "drive FOC") {
+            driveReportTimeout.stop()
+            driveReport.text = "Motor configuration changed. Keep still and release both levers."
             driveCode.text = message === "drive BLDC" ? "DC" : "FC"
             driveNoticeTimer.restart()
         } else {
             driveNoticeTimer.stop()
-            VescIf.emitStatusMessage(message.slice(6), false)
+            driveReportTimeout.stop()
+            driveReport.text = message.slice(6)
+            VescIf.emitStatusMessage(message.slice(6), message.indexOf("Neutral confirmed") >= 0)
         }
     }
 
@@ -2971,6 +2975,22 @@ Item {
                                     spacing: 4
 
                                     Label { text: "FOC / BLDC"; font.bold: true; Layout.bottomMargin: 3 }
+                                    Button {
+                                        text: "Check drive status"
+                                        enabled: !root.saving && !root.isSlave
+                                        onClicked: {
+                                            driveReport.text = "Waiting for controller..."
+                                            driveReportTimeout.restart()
+                                            root.sendCode("(send-data (str-merge \"gate \" (to-str (list drive-hold off lock (start-speed-reached cur-speed-kmh) (app-is-output-disabled) (get-fault) (app-adc-range-ok) (gesture-levers true) img-ok))))")
+                                        }
+                                    }
+                                    Label {
+                                        id: driveReport
+                                        Timer { id: driveReportTimeout; interval: 3000; onTriggered: driveReport.text = "No reply. Check the VESC connection and Lisp console." }
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        text: "81 / 82 confirms motor settings. Keep the wheel stopped and both levers released until neutral is confirmed."
+                                    }
 
                                     RowLayout {
                                         Layout.fillWidth: true
@@ -4205,7 +4225,18 @@ Item {
                 return
             }
 
-            if (message.startsWith("drive ")) {
+            if (message.startsWith("gate ")) {
+                driveReportTimeout.stop()
+                var gate = message.slice(5).replace(/[()]/g, "").trim().split(/\s+/)
+                if (gate.length !== 9) { driveReport.text = "Unexpected reply"; return }
+                var yes = function(v) { return v === "t" || v === "true" || v === "1" }
+                driveReport.text = "Hold " + gate[0] + "  |  Output " + (yes(gate[4]) ? "disabled" : "enabled") +
+                    "\nPower " + (yes(gate[1]) ? "off" : "on") + "  |  Lock " + (yes(gate[2]) ? "on" : "off") +
+                    "  |  Start speed " + (yes(gate[3]) ? "reached" : "below threshold") +
+                    "\nFault " + gate[5] + "  |  ADC " + (yes(gate[6]) ? "in range" : "out of range") +
+                    "  |  Levers " + ({"-1":"stale","0":"released","1":"brake","2":"throttle","3":"both"}[gate[7]] || gate[7]) +
+                    "  |  Image " + (yes(gate[8]) ? "saved" : "failed")
+            } else if (message.startsWith("drive ")) {
                 root.showDriveMessage(message)
             } else if (settingsMsgs.indexOf(message.split(" ")[0]) >= 0) {
                 applySettingsLine(message)
