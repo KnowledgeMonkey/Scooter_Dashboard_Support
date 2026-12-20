@@ -81,7 +81,7 @@ Item {
     property bool statePending: false
     property double statePendingSince: 0
     readonly property var settingsMsgs: ["model", "general", "temps", "modes",
-        "secret", "apply", "gesture", "misc", "rear", "cruise", "alarm", "sound", "beeps", "start", "normal"]
+        "secret", "apply", "gesture", "misc", "rear", "cruise", "alarm", "sound", "beeps", "start", "normal", "identity"]
 
     function markSettingsSeen(key) {
         if (settingsMsgs.indexOf(key) < 0 || settingsSeen[key])
@@ -944,11 +944,42 @@ Item {
         }
     }
 
+    function packIdentity(sn, versions) {
+        sn = sn.trim().toUpperCase()
+        if (sn && !/^[A-Z0-9]{14}$/.test(sn)) return null
+        var out = []
+        for (var i = 0; i < 14; i += 2)
+            out.push(sn ? sn.charCodeAt(i) + 256 * sn.charCodeAt(i+1) : 0)
+        for (var j = 0; j < 4; j++) {
+            var v = versions[j].trim()
+            if (!/^[0-9][.][0-9][.][0-9]$/.test(v)) return null
+            out.push(parseInt(v.split(".").join(""),16))
+        }
+        return out
+    }
+
+    function unpackIdentity(words) {
+        var sn = ""
+        for (var i = 0; i < 7; i++)
+            if (+words[i]) sn += String.fromCharCode(words[i] & 255, words[i] >> 8)
+        var out = [sn]
+        for (var j = 7; j < 11; j++)
+            out.push(("00" + Number(words[j]).toString(16)).slice(-3).split("").join("."))
+        return out
+    }
+
     function saveAllSettings() {
         if (!settingsLoaded || saving)
             return
+        var ident = packIdentity(serialId.text, [drvId.text, bleId.text, bmsId.text, extId.text])
+        if (!ident) {
+            swipeView.currentIndex = 6
+            VescIf.emitStatusMessage("Check the serial number and version fields.", false)
+            return
+        }
         saving = true
         saveTimeout.restart()
+        saveGroup("identity", ident)
         // One call per group, values in the order setting-groups lists them.
         saveGroup("misc", [boolAtom(lightOnBoot), readSpeed(buttonSpeed, 1), boolAtom(useMph),
             boolAtom(bmsSoc), boolAtom(secretExitOnLock),
@@ -1097,6 +1128,13 @@ Item {
         if (parts[0] === "model") {
             loadedModel = Number.parseInt(parts[1])
             modelBox.currentIndex = loadedModel
+        } else if (parts[0] === "identity") {
+            var decoded = unpackIdentity(parts.slice(1))
+            serialId.text = decoded[0]
+            drvId.text = decoded[1]
+            bleId.text = decoded[2]
+            bmsId.text = decoded[3]
+            extId.text = decoded[4]
         } else if (parts[0] === "general") {
             softwareAdc.checked = parseBoolToken(parts[1])
             softwareAdc2.checked = parseBoolToken(parts[2])
@@ -1790,10 +1828,10 @@ Item {
                 color: root.cWell
 
                 Rectangle {
-                    width: secTrack.width / 5
+                    width: secTrack.width / 6
                     height: parent.height
                     radius: parent.radius
-                    x: (swipeView.currentIndex - 1) * secTrack.width / 5
+                    x: (swipeView.currentIndex - 1) * secTrack.width / 6
                     color: root.cEdge
                     Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 }
@@ -1801,9 +1839,9 @@ Item {
                 Row {
                     anchors.fill: parent
                     Repeater {
-                        model: ["General", "Modes", "Setup", "el sus", "Info"]
+                        model: ["General", "Modes", "Setup", "el sus", "Info", "ID"]
                         Item {
-                            width: secTrack.width / 5
+                            width: secTrack.width / 6
                             height: secTrack.height
                             Label {
                                 anchors.centerIn: parent
@@ -4189,6 +4227,54 @@ Item {
                         Label { text: "Recent faults"; font.bold: true }
                         Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.faultHistory.join("\n") || "None observed this session" }
                         Button { text: "Clear session readings"; enabled: root.sampleCount > 0; onClicked: root.clearSession() }
+                    }
+                }
+            }
+            Page {
+                ScrollView {
+                    id: idScroll
+                    anchors.fill: parent
+                    contentWidth: availableWidth
+                    clip: true
+                    ColumnLayout {
+                        width: idScroll.availableWidth
+                        spacing: 10
+                        Label { text: "Ninebot  /  G30D - G30LD"; font.bold: true; font.pointSize: root.titleSize }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "These values change app replies only. They do not update firmware. The original dashboard may report its own BLE version."
+                        }
+                        Button { text: appEnable.checked ? "App support enabled" : "Enable app support"; checkable: true; checked: appEnable.checked; onClicked: appEnable.checked = checked }
+                        Label { text: "Controller serial number"; font.bold: true }
+                        TextField { id: serialId; Layout.fillWidth: true; placeholderText: "Empty uses VESC ID"; selectByMouse: true }
+                        Label { text: "14 letters or digits - stored on this controller only"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        GridLayout {
+                            columns: 2
+                            Layout.fillWidth: true
+                            Label { text: "DRV - Controller"; Layout.fillWidth: true }
+                            TextField { id: drvId; text: "7.0.0"; Layout.preferredWidth: 105; selectByMouse: true }
+                            Label { text: "BLE - Dashboard"; Layout.fillWidth: true }
+                            TextField { id: bleId; text: "7.0.0"; Layout.preferredWidth: 105; selectByMouse: true }
+                            Label { text: "BMS - Internal"; Layout.fillWidth: true }
+                            TextField { id: bmsId; text: "7.0.0"; Layout.preferredWidth: 105; selectByMouse: true }
+                            Label { text: "BMS2 - External"; Layout.fillWidth: true }
+                            TextField { id: extId; text: "7.0.0"; Layout.preferredWidth: 105; selectByMouse: true }
+
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "Use x.y.z with one digit per part. Save while stationary. Reconnect the app to refresh."
+                        }
+                        Button {
+                            text: "Use VESC defaults"
+                            onClicked: {
+                                serialId.text = ""
+                                drvId.text = bleId.text = bmsId.text = extId.text = "7.0.0"
+                                root.markDirty()
+                            }
+                        }
                     }
                 }
             }

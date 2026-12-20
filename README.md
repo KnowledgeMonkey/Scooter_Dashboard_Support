@@ -1,3 +1,5 @@
+> **Experimental G30-ID V2 source. Do not install on a controller running the FOC/BLDC shortcut variant.** EEPROM slots 114 through 122 overlap, including the interrupted-switch marker at 119. Do not switch between these builds. See G30-ID-v2.md for test limits.
+
 # Scooter Dashboard Support
 
 For VESC-based controllers. Connect a Xiaomi or Ninebot dashboard to a VESC

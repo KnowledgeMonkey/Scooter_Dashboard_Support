@@ -94,6 +94,17 @@
 
 ; BLE pairing code reported to third-party apps, 6 digits
 (def app-pin 0)
+(def ids0 0)
+(def ids1 0)
+(def ids2 0)
+(def ids3 0)
+(def ids4 0)
+(def ids5 0)
+(def ids6 0)
+(def id-drv 1792)
+(def id-ble 1792)
+(def id-bms 1792)
+(def id-ext 1792)
 
 ; Rear light on the servo/PPM pin via PWM (MOSFET driver)
 (def rear-light-enable false)
@@ -245,14 +256,15 @@
 (def app-slow-step 0)
 (def cur-wh-tot 0.0)
 (def b0-wanted false)  ; the 52 byte block is 26 lookups - only rebuild it when asked
-(def app-dst 0x3e)     ; address the app last asked from
+(def pend-src 0x3e)
+(def pend2-src 0x3e)
 (def g2-aux 0x40)      ; last G2 horn / turn signal byte, for edge detection
 ; Control writes must not do slow work in the reader thread: a mode change
 ; means conf-set plus CAN round trips with retries, and persisting a setting
 ; means a flash write - either stalls the lever frames for as long as it takes,
 ; and the app repeats every write several times. Writes only record what
 ; changed; the button loop carries it out.
-(def app-todo 0) ; 1 cruise, 2 taillight, 4 buzzer, 8 pin, 16 apply-mode, 32 lock, 64 power off
+(def app-todo 0) ; 1 cruise, 2 taillight, 4 buzzer, 8 pin, 16 apply-mode, 32 lock, 64 power off, 128 unlock
 ; A reply of 20 bytes or more holds the line long enough to lose a lever frame,
 ; and the cell voltage read alone is over one a second. Those are diagnostics,
 ; not riding data, so they wait until the levers are released.
@@ -304,7 +316,7 @@
 ; cruise control state
 (def cruising false)
 (def cruise-thr-released false)
-(def cruise-blocked false)
+(def cruise-blocked true) ; release once before arming
 (def cruise-ref 0.0)
 (def cruise-since (systime))
 (def cruise-shown-time (systime)) ; activation time - drives the 3s dash "C5"
@@ -437,6 +449,17 @@
     (light-offset-brk 79 f 0.0)
     (light-gain-thr 80 f 1.0)
     (light-gain-brk 81 f 1.0)
+    (ids0 114 i 0)
+    (ids1 115 i 0)
+    (ids2 116 i 0)
+    (ids3 117 i 0)
+    (ids4 118 i 0)
+    (ids5 119 i 0)
+    (ids6 120 i 0)
+    (id-drv 121 i 1792)
+    (id-ble 122 i 1792)
+    (id-bms 123 i 1792)
+    (id-ext 124 i 1792)
     (app-pin 84 i 0)
     (taillight-brightness 94 f 0.4)
     (app-enable 85 b false)
@@ -466,6 +489,7 @@
     (misc light-on-boot button-speed-kmh use-mph bms-soc-enable secret-exit-on-lock
         light-offset-thr light-gain-thr light-offset-brk light-gain-brk app-pin power-pin
         head-off-lock)
+    (identity ids0 ids1 ids2 ids3 ids4 ids5 ids6 id-drv id-ble id-bms id-ext)
     (general software-adc software-adc2 show-batt-in-idle show-batt-idle-secret
         min-speed-kmh app-enable idle-display)
     (temps temp-warning-motor temp-warning-fet bms-temp-hi bms-temp-lo)
@@ -677,6 +701,7 @@
         ; the ADC app fades the motor out between 60 ERPM of wheel spread and its
         ; own limit, so light the lamp once it has taken away nearly half
         (trap (let ((v (* 0.4 (conf-get 'adc-tc-max-diff)))) (if (> v 60) (setq slip-erpm v))))
+        (if (not secret-enabled) (set 'unlock false))
         (if (!= model 2) { ; slave must not push conf to the master
             (apply-software-adc)
             (apply-dash-power)
@@ -722,6 +747,7 @@
 (defun finish-settings-save ()
     {
         (apply-runtime-settings)
+        (if (!= model 2) (app-build-pin))
         (send-settings)
         (send-data "ok")
     }
@@ -934,16 +960,22 @@
 (defun send-defaults ()
     {
         (set 'use-defaults true)
-        (send-groups)
+        (app-check 'defaults (trap (send-groups)))
         (set 'use-defaults false)
     }
 )
 
 
+; Console diagnostic: only the failing stage, never the received data.
+(def last-app-error nil)
+(defun app-check (stage result)
+    (if (eq (first result) 'exit-error) (set 'last-app-error stage))
+)
+
 (defun event-handler ()
     (loopwhile t
         (recv
-            ((event-data-rx . (? data)) (trap (eval (read data))))
+            ((event-data-rx . (? data)) (app-check 'settings (trap (eval (read data)))))
             (_ nil)
 )))
 
@@ -1278,10 +1310,10 @@
 ; PID-holds the speed and mirrors current to the slaves. Any lever input
 ; returns control instantly at firmware level; we just release the button.
 (defun handle-cruise(speed-kmh)
-    (if (and (cruise-available) cruise-enabled (not off) (not lock))
+    (if (and (cruise-available) cruise-enabled (not off) (not lock)
+             (<= lev-brk adc-touch) (eq calib-stage 'idle))
         {
             (var thr lev-thr)
-            (var brk lev-brk)
             (if cruising
                 {
                     ; Released = the lever is back under what the firmware counts
@@ -1289,10 +1321,7 @@
                     ; release, so that path needs the pre-mask voltage; a lever on
                     ; the pin is never masked and reads true straight from the app.
                     ; Only a real release counts. This used to give up after three
-                    ; seconds as well, which read a lever that had never been let
-                    ; go as a fresh press and cancelled - so holding the throttle
-                    ; through activation killed cruise three seconds later, every
-                    ; time. The mask still ends at three seconds regardless.
+                    ; seconds as well, which mistook a held lever for a new press.
                     (if (if software-adc
                             (< thr-corr-v cruise-v1-start)
                             (<= thr adc-touch))
@@ -1302,8 +1331,7 @@
                     ; voltage cancels. The live lever is already flowing to the
                     ; app, so throttle/brake take over the same instant the
                     ; virtual cruise button is let go - no re-press needed.
-                    (if (or (and cruise-thr-released (> thr adc-touch))
-                            (> brk adc-touch))
+                    (if (and cruise-thr-released (> thr adc-touch))
                         (cruise-cancel)
                     )
                 }
@@ -1340,7 +1368,7 @@
                 )
             )
         }
-        (cruise-cancel)
+        { (cruise-cancel) (set 'cruise-blocked true) }
     )
 )
 
@@ -1383,11 +1411,9 @@
         (if (< wd 0.5) (setq wd 0.5))
         (if (> wd 1.5) (setq wd 1.5))
         (if (and (or software-adc software-adc2) (> (secs-since last-rx) wd))
-            (cruise-cancel)
+            { (cruise-cancel) (set 'cruise-blocked true) }
+            (trap (handle-cruise current-speed))
         )
-
-
-        (trap (handle-cruise current-speed)) ; experimental - never let it break the loop
 
         (if (or off lock (< current-speed (active-start-speed)))
             (if (not (app-is-output-disabled)) ; Disable output when scooter is turned off
@@ -1403,8 +1429,8 @@
             )
         )
 
-        (trap (app-run-todo))
-        (trap (app-cache-update))
+        (app-check 'controls (trap (app-run-todo)))
+        (app-check 'cache (trap (app-cache-update)))
         (trap (handle-taillight))
         ; the dash cannot beep once its supply is gone, so hold the pin up until
         ; the beep byte has gone out and the buzzer has had time to sound. A dash
@@ -1608,6 +1634,13 @@
 ; One bulk read asks for 26 registers at once, so nothing below may query CAN
 ; or read the config - the reply path has to stay cheap, same as the dash
 ; frame. Everything expensive is sampled once per cycle in app-cache-update.
+(defun cache-frame (target dev reg n)
+    {
+        (build-app-frame-from app-stage 0 dev reg n (= dev 0x22) 0x3e)
+        (bufcpy target 0 app-stage 0 (buflen target))
+    }
+)
+
 (defun app-cache-update ()
     {
         ; Five times a second: only what genuinely moves that fast.
@@ -1641,13 +1674,13 @@
             ; frames are never sent, so preparing them is work for nothing
             (if (!= model 1)
                 {
-                    (build-app-frame app-f-b4 0xb4 6)
-                    (build-app-frame app-f-7b 0x7b 6)
+                    (cache-frame app-f-b4 0x20 0xb4 6)
+                    (cache-frame app-f-7b 0x20 0x7b 6)
                     ; the app polls the mode back three times a second, so this
                     ; one cannot sit in the half second group with the odometer
-                    (build-app-frame app-f-75 0x75 2)
-                    (build-app-frame-from app-f-33 0 0x22 0x33 4 true)
-                    (build-app-frame-from app-f-35 0 0x22 0x35 2 true)
+                    (cache-frame app-f-75 0x20 0x75 2)
+                    (cache-frame app-f-33 0x22 0x33 4)
+                    (cache-frame app-f-35 0x22 0x35 2)
                 }
             )
         })
@@ -1669,14 +1702,14 @@
                 })
                 ((= app-slow-step 2)
                     (if (!= model 1) {
-                        (build-app-frame-from app-f-31 0 0x22 0x31 2 true)
-                        (build-app-frame-from app-f-40 0 0x22 0x40 30 true)
-                        (build-app-frame app-f-25 0x25 2)
+                        (cache-frame app-f-31 0x22 0x31 2)
+                        (cache-frame app-f-40 0x22 0x40 30)
+                        (cache-frame app-f-25 0x20 0x25 2)
                     })
                 )
                 (t (if (and b0-wanted (!= model 1)) {
                     (set 'b0-wanted false)
-                    (build-app-frame app-f-b0 0xb0 52)
+                    (cache-frame app-f-b0 0x20 0xb0 52)
                 }))
             )
             (set 'app-slow-step (mod (+ app-slow-step 1) 4))
@@ -1690,7 +1723,6 @@
 ; pace only short replies are answered and the big blocks wait for a standstill.
 ; The app re-requests what it misses, which the traces show it already does.
 (defun app-speed-01 () (app-clamp16 (* (abs cur-speed-kmh) 10))) ; 0.1 km/h
-(defun app-trip-m () cur-trip)
 (defun app-volt-cv () (app-clamp16 (* cur-vin 100))) ; 0.01 V
 (defun app-amp-ca () (app-clamp16 (* cur-amps 100))) ; 0.01 A, negative = charging
 (defun app-range-10m () (app-clamp16 (* cur-range 100)))
@@ -1716,9 +1748,7 @@
             ((and (= pend-reg 0xb4) (= pend-n 6)) app-f-b4)
             ((and (= pend-reg 0xb0) (= pend-n 52)) app-f-b0)
             ((and (= pend-reg 0x7b) (= pend-n 6)) app-f-7b)
-            ((and (= pend-reg 0x1a) (= pend-n 2)) app-f-1a)
             ((and (= pend-reg 0x25) (= pend-n 2)) app-f-25)
-            ((and (= pend-reg 0x3b) (= pend-n 2)) app-f-3b)
             ((and (= pend-reg 0x75) (= pend-n 2)) app-f-75)
             ((and (= pend-reg 0xda) (= pend-n 12)) app-f-da)
             (t nil)
@@ -1735,53 +1765,37 @@
 (defun send-dash-and-app ()
     ; Xiaomi prepares nothing - its app asks three times a second where a Ninebot
     ; app asks ten, so a live build costs less than keeping buffers current
-    (let ((ab (if (or (= model 1) app-pend2) nil (app-pend-buf))))
+    (let ((ab (if (or (= model 1) app-pend2 (!= pend-src 0x3e)) nil (app-pend-buf))))
         {
             (set 'app-pend false)
             (seal-dash-frame)
-            (if app-pend2
-                ; both slots full - build the pair onto the end of the dash frame
-                ; and send the lot as one transmission
+            (var dl (buflen tx-frame))
+            ; Empty caches, nonstandard addresses and paired requests take the live path.
+            (if (or (eq ab nil) (!= (bufget-u8 ab 0) 0x5a))
                 {
+                    (var has-second app-pend2)
                     (set 'app-pend2 false)
-                    (var dl (buflen tx-frame))
-                    (var l1 (app-fr-len pend-n))
-                    (var cb (array-create (+ dl l1 (app-fr-len pend2-n))))
-                    (trap {
+                    (var pos (+ dl (app-fr-len pend-n)))
+                    (var cb (array-create (if has-second (+ pos (app-fr-len pend2-n)) pos)))
+                    (var result (trap {
                         (bufcpy cb 0 tx-frame 0 dl)
-                        (build-app-frame-from cb dl pend-dev pend-reg pend-n (= pend-dev 0x22))
-                        (build-app-frame-from cb (+ dl l1) pend2-dev pend2-reg pend2-n
-                                              (= pend2-dev 0x22))
-                        (uart-write cb)
-                    })
+                        (build-app-frame-from cb dl pend-dev pend-reg pend-n (= pend-dev 0x22) pend-src)
+                        (if has-second (build-app-frame-from cb pos pend2-dev pend2-reg pend2-n
+                                                       (= pend2-dev 0x22) pend2-src))
+                    }))
+                    (if (eq (first result) 'exit-error)
+                        { (set 'last-app-error 'reply) (uart-write tx-frame) }
+                        (uart-write cb))
                     (free cb)
                 }
-            (if (eq ab nil)
-                ; no prepared buffer for this one, so build it straight onto the
-                ; end of the dash frame rather than sending it after: two writes
-                ; are two transmissions, and it is transmissions that cost lever
-                ; data on a half-duplex bus, not bytes
-                {
-                    (var dl (buflen tx-frame))
-                    (var cb (array-create (+ dl (app-fr-len pend-n))))
-                    (trap {
+                (let ((cb (combo-buf (buflen ab))))
+                    {
                         (bufcpy cb 0 tx-frame 0 dl)
-                        (build-app-frame-from cb dl pend-dev pend-reg pend-n (= pend-dev 0x22))
+                        (bufcpy cb dl ab 0 (buflen ab))
                         (uart-write cb)
-                    })
-                    (free cb)
-                }
-                (let ((cb (combo-buf (buflen ab))) (dl (buflen tx-frame)))
-                    (if (eq cb nil)
-                        { (uart-write tx-frame) (uart-write ab) }
-                        {
-                            (bufcpy cb 0 tx-frame 0 dl)
-                            (bufcpy cb dl ab 0 (buflen ab))
-                            (uart-write cb)
-                        }
-                    )
+                    }
                 )
-            ))
+            )
         }
     )
 )
@@ -1790,7 +1804,7 @@
 ; and counts only the payload in len; Xiaomi names one end and counts two more.
 ; Past that - payload, checksum, and where they sit - the two are the same shape.
 ; at is zero for a prepared reply and the dash frame's length when it rides on one.
-(defun build-app-frame-from (buf at dev reg n bms)
+(defun build-app-frame-from (buf at dev reg n bms app-dst)
     {
         (var xm (= model 1))
         (var p (+ at (if xm 6 7))) ; first payload byte
@@ -1830,9 +1844,8 @@
     }
 )
 
-(defun build-app-frame (buf reg n) (build-app-frame-from buf 0 0x20 reg n false))
+(defun build-app-frame (buf reg n) (build-app-frame-from buf 0 0x20 reg n false 0x3e))
 
-(defun app-cap-mah () cur-cap)
 
 ; NB_INF_BOOL: bit0 speed limited, bit1 locked, bit2 buzzer, bit11 activated
 (defun app-bool-word ()
@@ -1843,22 +1856,15 @@
 
 ; Writes shared by both protocols. Speed limits are acknowledged but never
 ; applied - the app must not silently overwrite the configured profiles.
-; The prepared 0x7B answer is a Ninebot buffer and app-write is shared by both
-; protocols, so the refresh has to know which one it is running under. Letting
-; it throw here would abandon the rest of the write - including the flag that
-; tells the feature loop to persist the setting.
-(defun app-refresh-7b () (if (!= model 1) (build-app-frame app-f-7b 0x7b 6)))
-
 ; the app's writes all land as a bit for the feature loop to pick up
-(defun app-todo+ (bit) (set 'app-todo (bitwise-or app-todo bit)))
+(defun app-todo+ (bit) (atomic (set 'app-todo (bitwise-or app-todo bit))))
 
 (defun app-write (reg val)
     (cond
         ; lock and unlock are only valid in non-riding mode
-        ((= reg 0x70) (if (and (!= val 0) (not lock) (<= (abs cur-speed-kmh) 0.5))
-            (app-todo+ 32)))
-        ((= reg 0x71) (if (and (!= val 0) lock (<= (abs cur-speed-kmh) 0.5))
-            (app-todo+ 32)))
+        ((or (= reg 0x70) (= reg 0x71))
+            (if (and (!= val 0) (<= (abs cur-speed-kmh) 0.5))
+                (app-todo+ (if (= reg 0x70) 32 128))))
         ((= reg 0x75) (let ((m (cond ((= val 1) 2) ((= val 2) 4) (t 1))))
             (if (!= m speedmode) {
                 (set 'speedmode m)
@@ -1867,21 +1873,15 @@
         ; 0x7A is Reserved in the Ninebot protocol, so it is free for a proper
         ; headlight switch. Note that changing the headlight ends the BLE
         ; session on this hardware whatever triggers it - see docs/ninedash.md
-        ((= reg 0x7a) (let ((v (!= val 0)))
-            (if (not (eq v light)) {
-                (set 'light v)
-                (app-refresh-7b)
-            })))
+        ((or (= reg 0x7a) (= reg 0x76) (= reg 0x90)) (set 'light (!= val 0)))
         ((= reg 0x7c) (let ((v (and (!= val 0) (cruise-available))))
             (if (not (eq v cruise-enabled)) {
                 (set 'cruise-enabled v)
-                (app-refresh-7b)
                 (app-todo+ 1)
             })))
         ((= reg 0x7d) (let ((v (!= val 0)))
             (if (not (eq v auto-taillight)) {
                 (set 'auto-taillight v)
-                (app-refresh-7b)
                 (app-todo+ 2)
             })))
         ; The app's KERS selector, walk-mode and direct-power-control toggles
@@ -1893,16 +1893,10 @@
                 (app-todo+ 16)
             })))
         ((= reg 0x77) (let ((u (!= val 0)))
-            (if (not (eq u unlock)) {
+            (if (and (or secret-enabled (not u)) (not (eq u unlock))) {
                 (set 'unlock u)
                 (app-todo+ 16)
             })))
-        ((= reg 0x76) (let ((v (!= val 0)))
-            (if (not (eq v light)) {
-                (set 'light v)
-                (app-refresh-7b)
-            })))
-        ((= reg 0x90) (set 'light (!= val 0)))
         ; 0x79 powerdown: the dashboard is powered separately from a VESC, so
         ; this turns it off the same way the appUI button and a long press do,
         ; rather than cutting the whole vehicle
@@ -1923,11 +1917,14 @@
 
 (defun app-run-todo ()
     (if (!= app-todo 0)
-        (let ((td app-todo))
+        (let ((td 0))
             {
-                (set 'app-todo 0)
+                (atomic { (setq td app-todo) (set 'app-todo 0) })
                 (if (= (bitwise-and td 64) 64) (ctrl-power false)) ; speed guarded there
-                (if (= (bitwise-and td 32) 32) (toggle-lock))
+                (if (and (!= (bitwise-and td 160) 0) (<= (abs (get-speed)) (/ 0.5 3.6)))
+                    (cond
+                        ((= (bitwise-and td 160) 32) (ctrl-lock true))
+                        ((= (bitwise-and td 160) 128) (ctrl-lock false))))
                 (if (= (bitwise-and td 16) 16) (apply-mode))
                 (if (= (bitwise-and td 1) 1) (write-setting 'cruise-enabled cruise-enabled))
                 (if (= (bitwise-and td 2) 2) (write-setting 'auto-taillight auto-taillight))
@@ -1952,7 +1949,7 @@
         ((or (= reg 0xb5) (= reg 0xb6)) (app-speed-01))
         ((= reg 0xb7) (bitwise-and cur-odo 0xFFFF))
         ((= reg 0xb8) (shr cur-odo 16))
-        ((= reg 0xb9) (app-clamp16 (/ (app-trip-m) 10)))
+        ((= reg 0xb9) (app-clamp16 (/ cur-trip 10)))
         ((= reg 0xba) (to-i (secs-since app-boot-time)))
         ((= reg 0xbb) (app-fet-01))
         ((= reg 0xbe) last-alarm-code) ; the alarm that just cleared
@@ -1970,7 +1967,7 @@
     (if (>= reg 0xb0)
         (nb-quick reg)
         (cond
-            ((= reg 0x1a) app-ver)
+            ((= reg 0x1a) (if (= model 1) app-ver id-drv))
             ((= reg 0x75) (app-workmode))
             ((= reg 0x7b) (cond ((= speedmode 1) 1) ((= speedmode 4) 2) (t 0))) ; shows the speed mode
             ((= reg 0x77) (if unlock 1 0))
@@ -1979,7 +1976,8 @@
             ((= reg 0x7d) (if auto-taillight 2 0)) ; the app writes 2 for on
             ((or (= reg 0x24) (= reg 0x25)) (app-range-10m))
             ((= reg 0x3a) (to-i (secs-since app-boot-time)))
-            ((and (>= reg 0x10) (< reg 0x17)) (app-word app-serial (- reg 0x10)))
+            ((and (>= reg 0x10) (< reg 0x17)) (if (or (= model 1) (= ids0 0)) (app-word app-serial (- reg 0x10))
+                (ix (list ids0 ids1 ids2 ids3 ids4 ids5 ids6) (- reg 0x10))))
             ((and (>= reg 0x17) (< reg 0x1a)) (app-word app-pin-buf (- reg 0x17)))
             ((= reg 0x1b) (get-fault))
             ((= reg 0x1c) (if (> alarm 0) 9 0)) ; ALARM_CODE_LOCKED
@@ -1989,7 +1987,7 @@
             ((= reg 0x26) (app-speed-01))
             ((= reg 0x29) (bitwise-and cur-odo 0xFFFF))
             ((= reg 0x2a) (shr cur-odo 16))
-            ((= reg 0x2f) (app-clamp16 (/ (app-trip-m) 10)))
+            ((= reg 0x2f) (app-clamp16 (/ cur-trip 10)))
             ((= reg 0x32) (bitwise-and cur-runtime 0xFFFF))
             ((= reg 0x33) (shr cur-runtime 16))
             ((= reg 0x3e) (app-fet-01))
@@ -1998,7 +1996,9 @@
             ((or (= reg 0x47) (= reg 0x48)) (app-volt-cv))
             ((or (= reg 0x49) (= reg 0x53)) (app-amp-ca))
             ((= reg 0x65) (app-speed-01))
-            ((or (= reg 0x66) (= reg 0x67) (= reg 0x68)) app-ver)
+            ((= reg 0x66) (if (= model 1) app-ver id-ext))
+            ((= reg 0x67) (if (= model 1) app-ver id-bms))
+            ((= reg 0x68) (if (= model 1) app-ver id-ble))
             ((= reg 0x72) (if (= speedmode 2) 1 0)) ; limiter flag, not a limit
             ((or (= reg 0x73) (= reg 0x74)) (app-clamp16 (* cur-maxkmh 10)))
             ((= reg 0x7a) (if light 1 0))
@@ -2039,17 +2039,17 @@
 ; offers a slot every ninety milliseconds: both replies ride in the same frame,
 ; so the second one is free. A third is dropped and the app re-asks, which is
 ; still cheaper than a transmission of its own.
-(defun app-hold (dev reg n)
+(defun app-hold (dev reg n src)
     {
         (if (or (< n 2) (> n 64)) (setq n 2))
         (setq n (bitwise-and n 0xFE))
         (if (not (and (>= n 20) levers-active))
             (if (not app-pend) {
-                (set 'pend-dev dev) (set 'pend-reg reg) (set 'pend-n n)
+                (set 'pend-src src) (set 'pend-dev dev) (set 'pend-reg reg) (set 'pend-n n)
                 (set 'app-pend true)
             }
             (if (not app-pend2) {
-                (set 'pend2-dev dev) (set 'pend2-reg reg) (set 'pend2-n n)
+                (set 'pend2-src src) (set 'pend2-dev dev) (set 'pend2-reg reg) (set 'pend2-n n)
                 (set 'app-pend2 true)
             }))
         )
@@ -2073,8 +2073,8 @@
 (defun xm-bms-word (reg)
     (cond
         ((and (>= reg 0x10) (< reg 0x17)) (app-word app-serial (- reg 0x10)))
-        ((= reg 0x17) app-ver)
-        ((or (= reg 0x18) (= reg 0x19)) (app-cap-mah)) ; design, then measured
+        ((= reg 0x17) (if (= model 1) app-ver id-bms))
+        ((or (= reg 0x18) (= reg 0x19)) cur-cap) ; design, then measured
         ((= reg 0x1a) 3600) ; nominal cell voltage, mV
         ((= reg 0x20) 0x3021) ; 7 bit year from 2000, 4 bit month, 5 bit day
         ; bit0 config valid, bit6 charging. A pack answering zero here reads as
@@ -2109,11 +2109,8 @@
                 ; some requests omit it entirely, and then one register is meant
                 (let ((want (if (> n 0) (bufget-u8 uart-buf p) 2)))
                     {
-                        (if (not xm) {
-                            (if (!= src app-dst) (set 'app-dst src))
-                            (if (and (= reg 0xb0) (= want 52)) (set 'b0-wanted true))
-                        })
-                        (app-hold dev reg want)
+                        (if (and (not xm) (= reg 0xb0) (= want 52)) (set 'b0-wanted true))
+                        (app-hold dev reg want src)
                     }
                 )
                 {
@@ -2171,7 +2168,7 @@
             (uart-read-bytes uart-buf 1 2)
         })
         (var len (bufget-u8 uart-buf 2))
-        (if (> len 58) (return nil)) ; the rest of the frame must fit 64 bytes
+        (if (or (< len rx-sub) (> len 58)) (return nil)) ; the rest of the frame must fit 64 bytes
         (uart-read-bytes uart-buf (+ len rx-pre 2) 0) ; overwrites the header
         (var crc len)
         (looprange i 0 (+ len rx-pre) (setq crc (+ crc (bufget-u8 uart-buf i))))
@@ -2204,8 +2201,8 @@
                                 ; along than the dash puts them in its own frames
                                 ((and (= cmd 0x61) (= rx-o 0)) {
                                     (if (>= len 6) (adc-input 1))
-                                    (if app-enable (app-hold dev (bufget-u8 uart-buf 2)
-                                                             (bufget-u8 uart-buf 3)))
+                                    (if (and app-enable (>= len 3)) (app-hold dev (bufget-u8 uart-buf 2)
+                                                             (bufget-u8 uart-buf 3) 0))
                                 })
                                 ; the lever frames. All three carry throttle and
                                 ; brake at the same offsets, and the dash halves
@@ -2226,8 +2223,8 @@
                                 })
                                 ((and app-enable (>= cmd 0x01) (<= cmd 0x03)
                                       (or (= rx-o 0) (= dev 0x20) (= dev 0x22)))
-                                    (trap (app-frame dev (bufget-u8 uart-buf 0) cmd
-                                                     (bufget-u8 uart-buf (+ 2 rx-o)) len)))
+                                    (app-check 'frame (trap (app-frame dev (bufget-u8 uart-buf 0) cmd
+                                                     (bufget-u8 uart-buf (+ 2 rx-o)) len))))
                             )
                         )
                     )
@@ -2644,7 +2641,7 @@
         (trap ; a CAN device dropping off the bus must not break speed reads
             (loopforeach i (can-devs)
                 (let ((can-speed (canget-speed i)))
-                    (if (< can-speed speed) (set 'speed can-speed))
+                    (if (< can-speed speed) (setq speed can-speed))
                 )
             )
         )
@@ -2784,12 +2781,11 @@
             ; ten times a second where a Xiaomi one asks three.
             (if (!= model 1)
                 {
+                    (def app-stage (array-create 61))
                     (def app-f-b0 (array-create 61))
                     (def app-f-b4 (array-create 15))
                     (def app-f-7b (array-create 15))
-                    (def app-f-1a (array-create 11))
                     (def app-f-25 (array-create 11))
-                    (def app-f-3b (array-create 11))
                     (def app-f-75 (array-create 11))
                     (def app-f-da (array-create 21))
                     (def app-f-33 (array-create 13)) ; the BMS reads, also prepared
@@ -2821,9 +2817,7 @@
             (app-build-serial)
             (app-build-pin)
             (if (!= model 1) {
-                (build-app-frame app-f-1a 0x1a 2) ; constant, built once
                 (build-app-frame app-f-da 0xda 12)
-                (build-app-frame app-f-3b 0x3b 2) ; constant zero, so also once
                 ; empty until the app first asks for it, and an empty buffer is
                 ; also an empty checksum - so seal it once here
                 (build-app-frame app-f-b0 0xb0 52)
