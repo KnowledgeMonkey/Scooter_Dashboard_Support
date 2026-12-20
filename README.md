@@ -394,7 +394,7 @@ The MOSFET's tab is the Drain and sits at battery voltage - treat it as live.
 
 https://github.com/Koxx3/SmartESC_STM32_v2 (VESC firmware for Xiaomi ESCs)
 
-## 1.8-pre.3 · Single package preview
+## 1.8-pre.4 · Motor music preview
 
 Install directly over standalone G30-ID V2 or the combined 1.8-pre.2 on the same controller. Back up profiles first and record ID values separately. Keep the current model and skip reset. V2 keeps its original slots. Verify profiles and ID after a reboot. V1, mixed or damaged layouts are unverified. Never clear a recovery marker manually.
 
@@ -403,3 +403,13 @@ Install directly over standalone G30-ID V2 or the combined 1.8-pre.2 on the same
 - **ID** stores a 14-character serial and DRV, BLE, BMS and BMS2 version fields for Ninebot app replies. Empty serial uses the controller-derived ID. Profile backups omit the ID. The actual firmware is unchanged. SHU connectivity and intermittent Bluetooth read errors require hardware testing.
 
 Keep testing on a secured bench with the drive wheel clear. Check the Lisp console for image-save errors before restarting. No on-road validation has been performed.
+
+### Music
+
+Use a secured bench with the wheel clear, one controller in FOC, dashboard connected, unlocked, both levers neutral. Start with **Music → Demo → Play**. Press Stop before touching the wheel. The motor is energized during playback. Do not ride with the player active. Check image save and available space with `:info` before restarting.
+
+For local import install Python with Tk, run `py -m pip install mido` for MIDI and install FFmpeg on PATH for audio. Run [tools/music.py](tools/music.py) with `py tools/music.py`, choose a file and press **Paste** in Music while the dialog is open. Alternatively, pass a filename on the command line and copy the output. The score is temporary and uses no EEPROM.
+
+- MIDI takes the highest active note, ignores drums on channel 10 and rounds timing to 40 ms for up to 60 seconds.
+- MP3/WAV takes the first 15 seconds at 2.4 kHz, mono, signed 8-bit. Use USB. Timing depends on transport and UI load. Expect gaps and limited fidelity.
+- Playback checks neutral input, FOC and wheel speed. The controller checks for missing playback frames after 300 ms. It requires a fresh Play after interruption. Timing and actual sound have not been verified on hardware.

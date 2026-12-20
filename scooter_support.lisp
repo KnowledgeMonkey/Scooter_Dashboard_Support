@@ -2064,10 +2064,13 @@
 
 ; Only an explicit start arms playback. Keep the sample buffer rooted until firmware stops.
 (defun music-ok ()
-    (and (not (or lock drive-hold last-button-state)) (< (secs-since last-rx) 0.3)
+    (and (not (or lock drive-hold last-button-state (can-devs))) (< (secs-since last-rx) 0.3)
          (= (conf-get 'motor-type) 2) (drive-idle)))
 (defun music-stop ()
     (if music-time { (foc-play-stop) (setq music-time nil) (send-data "music stop") }))
+(defun music-watch (down)
+    (if (and music-time (not-eq (trap (and (not down) (< (secs-since music-time) 0.3)
+        (music-ok))) '(exit-ok t))) (music-stop)))
 (defun music (v)
     (if (and v (or music-time (eq v 'start)) (music-ok)) {
         (setq music-time (systime))
@@ -2115,7 +2118,7 @@
         })))
 
 (defun switch-drive ()
-    (if (and bldc-shortcut (eq lock drive-locked) (or (not drive-hold) (eq drive-hold 'release))
+    (if (and (not music-time) bldc-shortcut (eq lock drive-locked) (or (not drive-hold) (eq drive-hold 'release))
              (not (can-list-devs)) (drive-idle))
         (let ((mode (conf-get 'motor-type)) (dir (conf-get 'm-invert-direction)))
             (if (and (member mode '(0 2)) (member dir '(0 1))) {
@@ -2135,7 +2138,7 @@
             }))))
 
 (defun request-drive ()
-    (if (and (not drive-hold) (drive-stopped) (not (can-list-devs)))
+    (if (and (not (or music-time drive-hold)) (drive-stopped) (not (can-list-devs)))
         (if (= drive-combo 3) (switch-drive)
             { (guard-drive) (wait-drive 'release) })))
 
@@ -2465,8 +2468,7 @@
             {
                 (var button-state (read-button-pin)) ; paces the loop with its own sleeps
 
-                (if (and music-time (not (eq (trap (and (not button-state)
-                    (< (secs-since music-time) 0.3) (music-ok))) '(exit-ok t)))) (music-stop))
+                (music-watch button-state)
                 (sample-button button-state)
 
                 ; A transient error here (BMS/CAN/gyro) must not permanently kill
