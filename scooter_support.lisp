@@ -12,13 +12,13 @@
 (def ramp-rest-since nil)
 (def button-safety-speed (/ 0.1 3.6)) ; disabling button above 0.1 km/h (due to safety reasons)
 
-; Profile speeds in m/s.
-(def eco-speed (/ 7 3.6))
-(def drive-speed (/ 17 3.6))
-(def sport-speed (/ 22 3.6))
-(def secret-eco-speed (/ 27 3.6))
-(def secret-drive-speed (/ 47 3.6))
-(def secret-sport-speed (/ 1000 3.6)) ; 1000 km/h easy
+; load-settings converts every profile speed to m/s before the first apply-mode.
+(def eco-speed 0.0)
+(def drive-speed 0.0)
+(def sport-speed 0.0)
+(def secret-eco-speed 0.0)
+(def secret-drive-speed 0.0)
+(def secret-sport-speed 0.0)
 (def drive-hold nil)
 (def drive-tick 0)
 (def drive-notice 0)
@@ -37,196 +37,61 @@
 (read-eval-program code-server)
 @const-end
 
-; Protocol offsets, set per model in main
+; Non-zero defaults and protocol constants.
 (def tx-base 7) ; first dash field in tx-frame
 (def rx-hdr 0x5aa5) ; frame header, how far past len the checksum reaches, the
 (def rx-pre 4)      ; extra address byte Ninebot has, and what its len does not
 (def rx-o 1)        ; count that Xiaomi's does
-(def rx-sub 0)
-(def tx-hdr-sum 0) ; fixed part of the dash checksum, summed once in main
 (def thr-idx 5) ; throttle byte in uart-buf
 (def brk-idx 6) ; brake byte in uart-buf
-
-; Button handling
-(def press-time (systime))
-(def presses 0)
-
-; Mode states
-(def off false)
-(def lock false)
 (def speedmode 4)
-(def light false)
-(def unlock false)
-
-; set while the UI is being handed the defaults, so one reader serves both
-(def use-defaults false)
-
-; alarm states
-(def alarm 0)
-(def alarm-time (systime))
-
-; sound feedback
-(def feedback 0)
 (def beep-time (systime)) ; when the last beep byte actually went out
-
-; dash link watchdog: last time a throttle frame was received
-(def last-rx (systime))
 (def rx-gap-avg 0.05) ; running average gap between lever frames
-
-; lever-only gesture state (gestures configured with 0 presses)
-; both levers, sampled once a pass in button-logic
-(def lev-thr 0.0)
-(def lev-brk 0.0)
-
-; Ordered taps use three bits per step, first tap in the low bits.
-(def tap-left 0)
+(def flash-step -1)
+(def flash-at nil)
+(def lamp-sent false)
 (def tap-key -1) ; wait for neutral at startup and after interruptions
-(def tap-tick 0)
-(def brake-start-known false)
-(def lever-state 0)
-(def lever-since (systime))
 (def lever-armed true)
-
-; which ids are on the bus, not what they report - canget-* read the status
-; frames the slaves broadcast by themselves, so every reading stays live while
-; the list behind it is built once instead of four times a pass
 (def can-ids '())
-(def can-ids-time 0)
-
-; the unit whose gyro answers: -1 for this one, otherwise a can id. Each remote
-; probe is a blocking round trip holding the code server's mutex, so the answer
-; is kept and only looked for again every ten seconds.
 (def gyro-src -1)
-(def gyro-probe 0)
-
-; cached telemetry - refreshed at ~16 Hz by the button thread so the
-; per-frame dash reply doesn't run CAN queries and allocations itself
-(def cur-speed-kmh 0.0)
-(def cur-batt 0.0)
-(def cur-vin 0.0)
-(def cur-amps 0.0)
 (def cur-bms-temp -100.0) ; no BMS reporting
-(def cur-range 0.0)
-(def cur-trip 0)
-(def cur-odo 0)
-(def cur-runtime 0)
-(def cur-fet 0.0)
-(def cur-mot 0.0)
-(def cur-fet-max 0.0) ; hottest across every unit on the bus
-(def cur-mot-max 0.0)
-(def warn-temp false) ; either of them over its warning level
-(def cur-maxkmh 0.0)
 (def cur-cells 10)
-(def cur-cap 0)
-
-
-; BMS state
-(def bms-active false)
-(def bms-warn false)
-
-; app protocol state - buffers are built in main, they must stay out of flash
-(def app-boot-time (systime))
-; The dash counts a ride, not a VESC boot. The firmware's own distance and
-; watt-hour totals cannot be reset, so what the dash shows is measured against
-; a baseline taken when it was switched on.
-(def base-dist 0.0)
-(def base-wh 0.0)
-(def base-wh-chg 0.0)
-(def app-cache-time (systime))
-(def app-slow-time (systime))
-(def app-slow-step 0)
-(def cur-wh-tot 0.0)
-(def b0-wanted false)  ; the 52 byte block is 26 lookups - only rebuild it when asked
-(def app-dst 0x3e)     ; address the app last asked from
 (def g2-aux 0x40)      ; last G2 horn / turn signal byte, for edge detection
-; Control writes must not do slow work in the reader thread: a mode change
-; means conf-set plus CAN round trips with retries, and persisting a setting
-; means a flash write - either stalls the lever frames for as long as it takes,
-; and the app repeats every write several times. Writes only record what
-; changed; the button loop carries it out.
-(def app-todo 0) ; 1 cruise, 2 taillight, 4 buzzer, 8 pin, 16 apply-mode, 32 lock, 64 power off
-; A reply of 20 bytes or more holds the line long enough to lose a lever frame,
-; and the cell voltage read alone is over one a second. Those are diagnostics,
-; not riding data, so they wait until the levers are released.
-(def levers-active false)
-; worst gap between lever frames as we actually process them, in ms. The wire
-; says they arrive every 30 ms; if this is much larger we are being starved.
-; uart-write switches the receiver off and hands the job of switching it back on
-; to a shared worker thread without waiting for it, so the deaf window lasts
-; until that worker runs - measured at up to 470 ms while the bus was carrying
-; frames every 30 ms. Transmitting again before it recovers extends the window.
-; So an app answer rides along inside the next dash answer: framing is by header
-; and length, not by transmission, and this halves the number of writes.
-(def app-pend false)
-(def dash-power-held false) ; the pin symbol once it is ours, false otherwise
-(def pend-dev 0)
-(def app-pend2 false)
-(def pend2-dev 0)
-(def pend2-reg 0)
-(def pend2-n 0)
-(def pend-reg 0)
-(def pend-n 0)
-
-; Lever detection for the deferral above works off the raw dash bytes against a
-; learned resting value, not the corrected voltage against the ADC start point -
-; the correction shifts with the headlight and the start point can sit below the
-; resting reading, either of which leaves this stuck on or stuck off.
 (def thr-rest 255)
 (def brk-rest 255)
-; In half duplex the firmware switches the receiver off for the whole of every
-; uart-write and leaves it off a millisecond or two afterwards, so every
-; transmission is a window in which the dash's lever frames are simply lost.
-; Answering every single 0x64 costs about a sixth of all receive time and the
-; display does not need that rate. 0 restores a reply to every poll.
 (def dash-tx-iv 0.05)
-(def dash-tx-time (systime))
-; Answer third-party apps at all. Transmitting makes the receiver deaf for as
-; long as the firmware's worker takes to switch it back on, so a connected app
-; costs lever responsiveness - turn this off to ride with the sharpest throttle.
-(def cur-cell-mv 0) ; one division, not fifteen per cell read
 (def cur-soh 100)   ; pack health, from the BMS when there is one
-
-; rear light state
-(def pwm-started false)
-(def blink-state false)
-(def blink-since (systime))
-
-; cruise control state
-(def cruising false)
-(def cruise-thr-released false)
-(def cruise-blocked false)
-(def cruise-ref 0.0)
-(def cruise-since (systime))
-(def cruise-shown-time (systime)) ; activation time - drives the 3s dash "C5"
+(def cruise-blocked true)
 (def cruise-v1-start 0.3) ; ADC1 start voltage, read from the app config at activation
-(def thr-corr-v 0.0) ; corrected lever voltage before the capture-assist mask
-(def dash-thr-raw 0) ; raw dash throttle byte, tracked in adc-input
-(def dash-brk-raw 0) ; raw dash brake byte, tracked in adc-input
-
-; Light-compensation calibration wizard state.
-; Two lever positions per channel (released, then full press). At EACH held
-; position the light is toggled off/on/off/on and sampled every time, so the
-; light-off and light-on readings are a paired measurement taken at the very
-; same lever position - the lever is never re-positioned between an off and
-; its matching on, which was the dominant error in the old 4-step version.
-; Alternating several times also averages out slow drift (pack sag, thermal),
-; and a settle window after each toggle skips the headlight inrush transient.
 (def calib-stage 'idle) ; 'idle / 'prep / 'settle / 'measure / 'release
-(def calib-phase 0) ; 0 = lever released, 1 = lever at full press
-(def calib-slot 0) ; index into the off/on/off/on toggle sequence
 (def calib-slots 4) ; toggles per position - even, so off and on get equal weight
 (def calib-channel 'thr) ; 'thr or 'brk - which raw signal to sample
-(def calib-since (systime))
 (def calib-prep-duration 3.0) ; time to get into position before sampling
 (def calib-settle-duration 0.5) ; after a light toggle, before sampling
 (def calib-sample-duration 0.5) ; averaging window per light state
 (def calib-release-duration 3.0) ; grace window after the last step to let go
-                                  ; of the lever before real output resumes
-(def calib-off-sum 0.0) (def calib-off-cnt 0)
-(def calib-on-sum 0.0) (def calib-on-cnt 0)
-(def calib-off-rel 0.0) (def calib-on-rel 0.0) ; released-position averages
 
 @const-start
+
+; Initialize state by type before loading user settings.
+(def state-defaults '(
+    (0 rx-sub tx-hdr-sum press-time presses alarm alarm-time feedback
+        last-rx flash-edge tap-left tap-tick lever-state lever-since can-ids-time
+        gyro-probe cur-trip cur-odo cur-runtime cur-cap app-boot-time app-cache-time
+        app-slow-time app-slow-step app-todo pend-dev pend2-dev pend2-reg pend2-n
+        pend-reg pend-n dash-tx-time cur-cell-mv blink-since cruise-since cruise-shown-time
+        dash-thr-raw dash-brk-raw calib-phase calib-slot calib-since calib-off-cnt calib-on-cnt)
+    (0.0 lev-thr lev-brk cur-speed-kmh cur-batt cur-vin cur-amps cur-range
+        cur-fet cur-mot cur-fet-max cur-mot-max cur-maxkmh base-dist base-wh
+        base-wh-chg cur-wh-tot cruise-ref thr-corr-v calib-off-sum calib-on-sum calib-off-rel
+        calib-on-rel)
+    (false off lock light unlock use-defaults brake-start-known warn-temp
+        bms-active bms-warn b0-wanted levers-active app-pend dash-power-held app-pend2
+        pwm-started blink-state cruising cruise-thr-released)
+))
+(loopforeach group state-defaults
+    (loopforeach key (cdr group) (eval (list 'def key (eval (first group))))))
+
 
 (def settings-version 420i32)
 
@@ -249,6 +114,19 @@
     (secret-start-kmh 115 f 1.0)
     (profile-taps 116 i 0)
     (secret-entry-kmh 117 f 0.0)
+    ; Reserved for ID only. Leave the switch transaction marker at 119.
+    (ids0 2 i 0)
+    (ids1 3 i 0)
+    (ids2 47 i 0)
+    (ids3 48 i 0)
+    (ids4 49 i 0)
+    (ids5 50 i 0)
+    (ids6 86 i 0)
+    (id-drv 125 i 1792)
+    (id-ble 126 i 1792)
+    (id-bms 123 i 1792)
+    (id-ext 124 i 1792)
+    (flash-enabled 127 b false)
     (bldc-shortcut 118 b false)
     (drive-presses 120 i 4)
     (drive-combo 121 i 3)
@@ -381,6 +259,8 @@
     (cruise cruise-allow cruise-delay cruise-deviation cruise-min-speed cruise-max-speed)
     (alarm alarm-tone alarm-speed-threshold alarm-gyro-threshold alarm-voltage)
     (entry secret-entry-kmh)
+    (identity ids0 ids1 ids2 ids3 ids4 ids5 ids6 id-drv id-ble id-bms id-ext)
+    (flasher flash-enabled)
     (commutation bldc-shortcut drive-presses drive-combo drive-locked)
     (taps profile-taps)
     (start secret-start-kmh)
@@ -486,6 +366,8 @@
                     (set n (let ((v (read-setting n))) (if (eq v 'unset) (eval n) v))))))
         ; The optional raw brake threshold was added after the initial FW 7.00.
         (setq brake-start-known (eq (first (trap (conf-get 'adc-v2-start))) 'exit-ok))
+        (setq flash-step -1)
+        (setq flash-at nil)
         (setq profile-taps (to-i profile-taps))
         (reset-profile-taps)
         ; An unrelated EEPROM value must describe 2-4 single controls to be usable.
@@ -586,6 +468,7 @@
         ; the ADC app fades the motor out between 60 ERPM of wheel spread and its
         ; own limit, so light the lamp once it has taken away nearly half
         (trap (let ((v (* 0.4 (conf-get 'adc-tc-max-diff)))) (if (> v 60) (setq slip-erpm v))))
+        (if (not secret-enabled) (setq unlock false))
         (if (!= model 2) { ; slave must not push conf to the master
             (apply-software-adc)
             (apply-dash-power)
@@ -631,6 +514,7 @@
 (defun finish-settings-save ()
     {
         (apply-runtime-settings)
+        (if (!= model 2) (app-build-pin))
         (send-settings)
         (send-data "ok")
     }
@@ -657,7 +541,7 @@
 )
 
 (defun ctrl-mode (m)
-    (if (or (= m 1) (= m 2) (= m 4)) {
+    (if (member m '(1 2 4)) {
         (setq speedmode m)
         (apply-mode)
     })
@@ -683,7 +567,7 @@
 ; the light as configured, not whatever was set before the last power off.
 (defun boot-state ()
     {
-        (setq speedmode (if (or (= boot-mode 1) (= boot-mode 2) (= boot-mode 4)) boot-mode 4))
+        (setq speedmode (if (member boot-mode '(1 2 4)) boot-mode 4))
         (setq light light-on-boot)
         (setq app-boot-time (systime))
         (setq base-dist (get-dist-abs))
@@ -836,16 +720,20 @@
 (defun send-defaults ()
     {
         (setq use-defaults true)
-        (send-groups)
+        (app-check 'defaults (trap (send-groups)))
         (setq use-defaults false)
     }
 )
 
 
+(def last-app-error nil)
+(defun app-check (stage result)
+    (if (eq (first result) 'exit-error) (setq last-app-error stage)))
+
 (defun event-handler ()
     (loopwhile t
         (recv
-            ((event-data-rx . (? data)) (trap (eval (read data))))
+            ((event-data-rx . (? data)) (app-check 'settings (trap (eval (read data)))))
             (_ nil)
 )))
 
@@ -1073,8 +961,9 @@
 
         ; Affine light compensation: corrected = (raw - offset) / gain.
         ; gain=1/offset=0 (uncalibrated default) makes this a no-op.
-        (var throttle (if light (/ (- thr-raw-v light-offset-thr) light-gain-thr) thr-raw-v))
-        (var brake (if light (/ (- brk-raw-v light-offset-brk) light-gain-brk) brk-raw-v))
+        (var head-on (if flash-enabled lamp-sent light))
+        (var throttle (if head-on (/ (- thr-raw-v light-offset-thr) light-gain-thr) thr-raw-v))
+        (var brake (if head-on (/ (- brk-raw-v light-offset-brk) light-gain-brk) brk-raw-v))
         ; a dash that is not powered up yet reports both levers at 0x0a, far
         ; under any real rest position - taking that as the rest would leave the
         ; levers looking active for good and starve the app of its bulk reads
@@ -1192,10 +1081,9 @@
 ; PID-holds the speed and mirrors current to the slaves. Any lever input
 ; returns control instantly at firmware level; we just release the button.
 (defun handle-cruise(speed-kmh)
-    (if (and cruise-allow cruise-enabled (not off) (not lock))
+    (if (and cruise-allow cruise-enabled (not off) (not lock) (<= lev-brk adc-touch) (eq calib-stage 'idle))
         {
             (var thr lev-thr)
-            (var brk lev-brk)
             (if cruising
                 {
                     ; Released = the lever is back under what the firmware counts
@@ -1206,7 +1094,7 @@
                     ; seconds as well, which read a lever that had never been let
                     ; go as a fresh press and cancelled - so holding the throttle
                     ; through activation killed cruise three seconds later, every
-                    ; time. The mask still ends at three seconds regardless.
+                    ; time.
                     (if (if software-adc
                             (< thr-corr-v cruise-v1-start)
                             (<= thr adc-touch))
@@ -1216,8 +1104,7 @@
                     ; voltage cancels. The live lever is already flowing to the
                     ; app, so throttle/brake take over the same instant the
                     ; virtual cruise button is let go - no re-press needed.
-                    (if (or (and cruise-thr-released (> thr adc-touch))
-                            (> brk adc-touch))
+                    (if (and cruise-thr-released (> thr adc-touch))
                         (cruise-cancel)
                     )
                 }
@@ -1254,7 +1141,7 @@
                 )
             )
         }
-        (cruise-cancel)
+        { (cruise-cancel) (setq cruise-blocked true) }
     )
 )
 
@@ -1296,12 +1183,11 @@
         (var wd (* 8 rx-gap-avg))
         (if (< wd 0.5) (setq wd 0.5))
         (if (> wd 1.5) (setq wd 1.5))
-        (if (and (or software-adc software-adc2) (> (secs-since last-rx) wd))
-            (cruise-cancel)
-        )
-
-
-        (if drive-hold (update-drive-hold) (trap (handle-cruise current-speed))) ; experimental - never let it break the loop
+        (cond
+            (drive-hold (update-drive-hold))
+            ((and (or software-adc software-adc2) (> (secs-since last-rx) wd))
+                { (cruise-cancel) (setq cruise-blocked true) })
+            (t (trap (handle-cruise current-speed))))
 
         (if (or drive-hold off lock (not (start-speed-reached current-speed)))
             (if (not (app-is-output-disabled)) ; Disable output when scooter is turned off
@@ -1317,8 +1203,8 @@
             )
         )
 
-        (trap (app-run-todo))
-        (trap (app-cache-update))
+        (app-check 'controls (trap (app-run-todo)))
+        (app-check 'cache (trap (app-cache-update)))
         (trap (handle-taillight))
         ; the dash cannot beep once its supply is gone, so hold the pin up until
         ; the beep byte has gone out and the buzzer has had time to sound. A dash
@@ -1390,9 +1276,11 @@
         (var lamp (if (= model 1) 100 1))
         (bufset-u8 tx-frame (+ tx-base 2)
             (cond (off 0) ((> alarm 4) lamp)
-                  (t (+ (if (and light (or (not-eq calib-stage 'idle) (not (and lock head-off-lock)))) lamp 0)
+                  (t (+ (if (and (lamp-on) (or (not-eq calib-stage 'idle) (not (and lock head-off-lock)))) lamp 0)
                         (if (and (= model 3) cruising) 4 0)))))
 
+        ; Only compensate for a flash after the command reaches a dash frame.
+        (setq lamp-sent (!= (bitwise-and (bufget-u8 tx-frame (+ tx-base 2)) lamp) 0))
         (var error-code (if (> alarm 0) 99 (get-fault)))
         (bufset-u8 tx-frame (+ tx-base 4)
             (cond (lock 0)
@@ -1491,6 +1379,9 @@
 ; One bulk read asks for 26 registers at once, so nothing below may query CAN
 ; or read the config - the reply path has to stay cheap, same as the dash
 ; frame. Everything expensive is sampled once per cycle in app-cache-update.
+(defun refresh-capacity ()
+    (setq cur-wh-tot (* 0.85 (conf-get 'si-battery-ah) 3.7 (conf-get 'si-battery-cells))))
+
 (defun app-cache-update ()
     {
         ; Five times a second: only what genuinely moves that fast.
@@ -1524,12 +1415,6 @@
             (if (!= model 1)
                 {
                     (build-app-frame app-f-b4 0xb4 6)
-                    (build-app-frame app-f-7b 0x7b 6)
-                    ; the app polls the mode back three times a second, so this
-                    ; one cannot sit in the half second group with the odometer
-                    (build-app-frame app-f-75 0x75 2)
-                    (build-app-frame-from app-f-33 0 0x22 0x33 4 true)
-                    (build-app-frame-from app-f-35 0 0x22 0x35 2 true)
                 }
             )
         })
@@ -1540,7 +1425,7 @@
             (setq app-slow-time (systime))
             (cond
                 ((= app-slow-step 0) {
-                    (setq cur-wh-tot (* 0.85 (conf-get 'si-battery-ah) (* 3.7 (conf-get 'si-battery-cells))))
+                    (refresh-capacity)
                     (setq cur-range (send-state-range))
                     (setq cur-trip (to-i (- (get-dist-abs) base-dist)))
                 })
@@ -1551,9 +1436,7 @@
                 })
                 ((= app-slow-step 2)
                     (if (!= model 1) {
-                        (build-app-frame-from app-f-31 0 0x22 0x31 2 true)
-                        (build-app-frame-from app-f-40 0 0x22 0x40 30 true)
-                        (build-app-frame app-f-25 0x25 2)
+                        (build-app-frame app-f-40 0x40 30)
                     })
                 )
                 (t (if (and b0-wanted (!= model 1)) {
@@ -1585,28 +1468,21 @@
 (defun app-pend-buf () {
     (var reg (to-i pend-reg))
     (var buf (if (= pend-dev 0x22)
-        (match reg
-            (0x33 app-f-33) (0x35 app-f-35) (0x31 app-f-31) (0x40 app-f-40)
-            (_ nil))
-        (match reg
-            (0xb4 app-f-b4) (0xb0 app-f-b0) (0x7b app-f-7b)
-            (0x25 app-f-25) (0x75 app-f-75)
-            (_ nil))))
+        (if (= reg 0x40) app-f-40 nil)
+        (match reg (0xb4 app-f-b4) (0xb0 app-f-b0) (_ nil))))
     ; A prepared Ninebot reply has nine bytes of framing around the requested data.
     (if (and buf (= (buflen buf) (+ pend-n 9))) buf)
 })
 
 ; one buffer per app answer size that can occur - never resized, never allocated
-(defun combo-buf (al)
-    (cond ((= al 11) combo11) ((= al 13) combo13) ((= al 15) combo15)
-          ((= al 39) combo39) ((= al 61) combo61) (t nil))
-)
+(defun combo-buf (al) (if (= al 15) combo15 (if (= al 39) combo39 combo61)))
 
 (defun send-dash-and-app ()
     ; Xiaomi prepares nothing - its app asks three times a second where a Ninebot
     ; app asks ten, so a live build costs less than keeping buffers current
-    (let ((ab (if (or (= model 1) app-pend2) nil (app-pend-buf))))
+    (let ((ab (if (or (= model 1) app-pend2 (!= app-pend 0x3e)) nil (app-pend-buf))))
         {
+            (var dst app-pend)
             (setq app-pend false)
             (seal-dash-frame)
             (var dl (buflen tx-frame))
@@ -1618,9 +1494,10 @@
                     (var cb (array-create (if both (+ pos (app-fr-len pend2-n)) pos)))
                     (var res (trap {
                         (bufcpy cb 0 tx-frame 0 dl)
-                        (build-app-frame-from cb dl pend-dev pend-reg pend-n (= pend-dev 0x22))
-                        (if both (build-app-frame-from cb pos pend2-dev pend2-reg pend2-n (= pend2-dev 0x22)))
+                        (build-app-frame-from cb dl pend-dev pend-reg pend-n (= pend-dev 0x22) dst)
+                        (if both (build-app-frame-from cb pos pend2-dev pend2-reg pend2-n (= pend2-dev 0x22) both))
                     }))
+                    (app-check 'reply res)
                     (uart-write (if (eq (first res) 'exit-ok) cb tx-frame))
                     (free cb)
                 }
@@ -1639,7 +1516,7 @@
 ; and counts only the payload in len; Xiaomi names one end and counts two more.
 ; Past that - payload, checksum, and where they sit - the two are the same shape.
 ; at is zero for a prepared reply and the dash frame's length when it rides on one.
-(defun build-app-frame-from (buf at dev reg n bms)
+(defun build-app-frame-from (buf at dev reg n bms app-dst)
     {
         (var xm (= model 1))
         (var p (+ at (if xm 6 7))) ; first payload byte
@@ -1677,7 +1554,11 @@
     }
 )
 
-(defun build-app-frame (buf reg n) (build-app-frame-from buf 0 0x20 reg n false))
+(defun build-app-frame (buf reg n) {
+    (var bms (= reg 0x40))
+    (build-app-frame-from app-stage 0 (if bms 0x22 0x20) reg n bms 0x3e)
+    (bufcpy buf 0 app-stage 0 (buflen buf))
+})
 
 
 ; NB_INF_BOOL: bit0 speed limited, bit1 locked, bit2 buzzer, bit11 activated
@@ -1689,22 +1570,15 @@
 
 ; Writes shared by both protocols. Speed limits are acknowledged but never
 ; applied - the app must not silently overwrite the configured profiles.
-; The prepared 0x7B answer is a Ninebot buffer and app-write is shared by both
-; protocols, so the refresh has to know which one it is running under. Letting
-; it throw here would abandon the rest of the write - including the flag that
-; tells the feature loop to persist the setting.
-(defun app-refresh-7b () (if (!= model 1) (build-app-frame app-f-7b 0x7b 6)))
-
 ; the app's writes all land as a bit for the feature loop to pick up
-(defun app-todo+ (bit) (setq app-todo (bitwise-or app-todo bit)))
+(defun app-todo+ (bit) (atomic (setq app-todo (bitwise-or app-todo bit))))
 
 (defun app-write (reg val)
     (cond
         ; lock and unlock are only valid in non-riding mode
-        ((= reg 0x70) (if (and (!= val 0) (not lock) (<= (abs cur-speed-kmh) 0.5))
-            (app-todo+ 32)))
-        ((= reg 0x71) (if (and (!= val 0) lock (<= (abs cur-speed-kmh) 0.5))
-            (app-todo+ 32)))
+        ((or (= reg 0x70) (= reg 0x71))
+            (if (and (!= val 0) (<= (abs cur-speed-kmh) 0.5))
+                (app-todo+ (if (= reg 0x70) 32 128))))
         ((= reg 0x75) (let ((m (cond ((= val 1) 2) ((= val 2) 4) (t 1))))
             (if (!= m speedmode) {
                 (setq speedmode m)
@@ -1717,13 +1591,11 @@
         ((= reg 0x7c) (let ((v (and (!= val 0) cruise-allow)))
             (if (not (eq v cruise-enabled)) {
                 (setq cruise-enabled v)
-                (app-refresh-7b)
                 (app-todo+ 1)
             })))
         ((= reg 0x7d) (let ((v (!= val 0)))
             (if (not (eq v auto-taillight)) {
                 (setq auto-taillight v)
-                (app-refresh-7b)
                 (app-todo+ 2)
             })))
         ; The app's KERS selector, walk-mode and direct-power-control toggles
@@ -1735,7 +1607,7 @@
                 (app-todo+ 16)
             })))
         ((= reg 0x77) (let ((u (!= val 0)))
-            (if (and (not (eq u unlock)) (entry-speed-ok)) {
+            (if (and (or secret-enabled (not u)) (not (eq u unlock)) (entry-speed-ok)) {
                 (setq unlock u)
                 (app-todo+ 16)
             })))
@@ -1759,11 +1631,13 @@
 
 (defun app-run-todo ()
     (if (!= app-todo 0)
-        (let ((td app-todo))
+        (let ((td 0))
             {
-                (setq app-todo 0)
+                (atomic { (setq td app-todo) (setq app-todo 0) })
                 (if (= (bitwise-and td 64) 64) (ctrl-power false)) ; speed guarded there
-                (if (= (bitwise-and td 32) 32) (toggle-lock))
+                (if (<= (abs (get-speed)) (/ 0.5 3.6))
+                    (match (to-i (bitwise-and td 160))
+                        (32 (ctrl-lock true)) (128 (ctrl-lock false)) (_ nil)))
                 (if (= (bitwise-and td 16) 16) (apply-mode))
                 (if (= (bitwise-and td 1) 1) (write-setting 'cruise-enabled cruise-enabled))
                 (if (= (bitwise-and td 2) 2) (write-setting 'auto-taillight auto-taillight))
@@ -1806,7 +1680,7 @@
     (if (>= reg 0xb0)
         (nb-quick reg)
         (match (to-i reg)
-            (0x1a app-ver)
+            (0x1a (if (= model 1) app-ver id-drv))
             (0x75 (app-workmode))
             (0x7b (cond ((= speedmode 1) 1) ((= speedmode 4) 2) (t 0))) ; shows the speed mode
             (0x77 (if unlock 1 0))
@@ -1835,9 +1709,9 @@
             (0x49 (app-amp-ca))
             (0x53 (app-amp-ca))
             (0x65 (app-speed-01))
-            (0x66 app-ver)
-            (0x67 app-ver)
-            (0x68 app-ver)
+            (0x66 (if (= model 1) app-ver id-ext))
+            (0x67 (if (= model 1) app-ver id-bms))
+            (0x68 (if (= model 1) app-ver id-ble))
             (0x72 (if (= speedmode 2) 1 0)) ; limiter flag, not a limit
             (0x73 (app-clamp16 (* cur-maxkmh 10)))
             (0x74 (app-clamp16 (* cur-maxkmh 10)))
@@ -1846,7 +1720,8 @@
             (0x91 (if alarm-tone 1 0))
             (0x92 (if alarm-tone 1 0))
             (_ (cond
-                ((and (>= reg 0x10) (< reg 0x17)) (app-word app-serial (- reg 0x10)))
+                ((and (>= reg 0x10) (< reg 0x17)) (if (or (= model 1) (= ids0 0)) (app-word app-serial (- reg 0x10))
+                    (ix (list ids0 ids1 ids2 ids3 ids4 ids5 ids6) (- reg 0x10))))
                 ((and (>= reg 0x17) (< reg 0x1a)) (app-word app-pin-buf (- reg 0x17)))
                 (t 0)))
         )
@@ -1882,18 +1757,18 @@
 ; offers a slot every ninety milliseconds: both replies ride in the same frame,
 ; so the second one is free. A third is dropped and the app re-asks, which is
 ; still cheaper than a transmission of its own.
-(defun app-hold (dev reg n)
+(defun app-hold (dev reg n src)
     {
         (if (or (< n 2) (> n 64)) (setq n 2))
         (setq n (bitwise-and n 0xFE))
         (if (not (and (>= n 20) levers-active))
             (if (not app-pend) {
                 (setq pend-dev dev) (setq pend-reg reg) (setq pend-n n)
-                (setq app-pend true)
+                (setq app-pend src)
             }
             (if (not app-pend2) {
                 (setq pend2-dev dev) (setq pend2-reg reg) (setq pend2-n n)
-                (setq app-pend2 true)
+                (setq app-pend2 src)
             }))
         )
     }
@@ -1915,7 +1790,7 @@
 
 (defun xm-bms-word (reg)
     (match (to-i reg)
-        (0x17 app-ver)
+        (0x17 (if (= model 1) app-ver id-bms))
         (0x18 cur-cap)
         (0x19 cur-cap)
         (0x1a 3600) ; nominal cell voltage, mV
@@ -1955,11 +1830,8 @@
                 ; some requests omit it entirely, and then one register is meant
                 (let ((want (if (> n 0) (bufget-u8 uart-buf p) 2)))
                     {
-                        (if (not xm) {
-                            (if (!= src app-dst) (setq app-dst src))
-                            (if (and (= reg 0xb0) (= want 52)) (setq b0-wanted true))
-                        })
-                        (app-hold dev reg want)
+                        (if (and (not xm) (= reg 0xb0) (= want 52)) (setq b0-wanted true))
+                        (app-hold dev reg want src)
                     }
                 )
                 {
@@ -2017,7 +1889,7 @@
             (uart-read-bytes uart-buf 1 2)
         })
         (var len (bufget-u8 uart-buf 2))
-        (if (> len 58) (return nil)) ; the rest of the frame must fit 64 bytes
+        (if (or (< len rx-sub) (> len 58)) (return nil)) ; the rest of the frame must fit 64 bytes
         (uart-read-bytes uart-buf (+ len rx-pre 2) 0) ; overwrites the header
         (var crc len)
         (looprange i 0 (+ len rx-pre) (setq crc (+ crc (bufget-u8 uart-buf i))))
@@ -2050,8 +1922,8 @@
                                 ; along than the dash puts them in its own frames
                                 ((and (= cmd 0x61) (= rx-o 0)) {
                                     (if (>= len 6) (adc-input 1))
-                                    (if app-enable (app-hold dev (bufget-u8 uart-buf 2)
-                                                             (bufget-u8 uart-buf 3)))
+                                    (if (and app-enable (>= len 3)) (app-hold dev (bufget-u8 uart-buf 2)
+                                                             (bufget-u8 uart-buf 3) 0x3e))
                                 })
                                 ; the lever frames. All three carry throttle and
                                 ; brake at the same offsets, and the dash halves
@@ -2072,8 +1944,8 @@
                                 })
                                 ((and app-enable (>= cmd 0x01) (<= cmd 0x03)
                                       (or (= rx-o 0) (= dev 0x20) (= dev 0x22)))
-                                    (trap (app-frame dev (bufget-u8 uart-buf 0) cmd
-                                                     (bufget-u8 uart-buf (+ 2 rx-o)) len)))
+                                    (app-check 'frame (trap (app-frame dev (bufget-u8 uart-buf 0) cmd
+                                                     (bufget-u8 uart-buf (+ 2 rx-o)) len))))
                             )
                         )
                     )
@@ -2094,6 +1966,23 @@
                    (> thr-corr-v (+ (conf-get 'adc-v1-start) 0.05))
                    (> lev-thr adc-touch))
                2 0))))
+
+; Six alternating edges. Start from neutral and count on release only.
+; The normal light setting is never overwritten by the pulse.
+(defun flash-sample (mask) {
+    (if (and flash-at (>= (secs-since flash-at) 0.25)) (setq flash-at nil))
+    (if (or (< mask 0) (> mask 1) (and (> flash-step 0) (> (secs-since flash-edge) 0.45)))
+        (setq flash-step -1))
+    (if (and (>= mask 0) (<= mask 1) (!= mask (bitwise-and flash-step 1))) {
+        (setq flash-edge (systime))
+        (setq flash-step (+ flash-step 1))
+        (if (= flash-step 6) { (setq flash-at flash-edge) (setq flash-step -1) })
+    })
+})
+
+(defun lamp-on ()
+    (if (and flash-at (< (secs-since flash-at) 0.25) flash-enabled
+             (not lock) (not off) (eq calib-stage 'idle)) (not light) light))
 
 (defun reset-profile-taps () { (setq tap-left 0) (setq tap-key -1) })
 
@@ -2291,14 +2180,7 @@
 
 (defun handle-button ()
     (if (and off (= presses 1))
-        {
-            (setq off false) ; turn on
-            (if power-on-beep (setq feedback 1)) ; beep feedback
-            (setq unlock false) ; Disable unlock on turn off
-            (boot-state)
-            (apply-mode) ; Apply mode on start-up
-            (stats-reset) ; reset stats when turning on
-        }
+        (ctrl-power true)
         (let ((action (gesture-action presses (gesture-levers false))))
             (if action (action) (if (and lock locked-button-beep) (setq feedback 1))))))
 
@@ -2318,20 +2200,6 @@
         (if (and lever-armed (> state 0) (> (secs-since lever-since) 0.5))
             (let ((action (if (= mask 0) (drive-gesture 0) (gesture-action 0 mask))))
                 (if action { (setq lever-armed false) (action) }))
-        )
-    }
-)
-
-(defun handle-holding-button()
-    {
-        (if (and (not lock) (not off)) ; it is locked and off?
-            {
-                (setq light false) ; turn off light
-                (if power-off-beep (setq feedback 1)) ; beep feedback
-                (setq unlock false) ; Disable unlock on turn off
-                (apply-mode)
-                (setq off true) ; turn off
-            }
         )
     }
 )
@@ -2640,6 +2508,10 @@
                     ; lever released halfway through was seen both ways at once
                     (setq lev-thr (get-adc-decoded 0))
                     (setq lev-brk (get-adc-decoded 1))
+                    (if flash-enabled
+                        (trap (flash-sample (if (or off lock button-state drive-hold (not (eq calib-stage 'idle))
+                                              (= (bitwise-and profile-taps 63) 9))
+                                          -1 (gesture-levers true)))))
                     (if (> profile-taps 0) (trap (read-profile-taps button-state)))
                     (button-apply button-state)
                     (if (and (not off) (gestures-allowed)) (handle-lever-gestures))
@@ -2660,7 +2532,7 @@
                 (if (> time-passed 6000) ; long press
                     {
                         (if (at-standstill)
-                            (handle-holding-button) ; switching off, so standstill only
+                            (ctrl-power false) ; switching off, so standstill only
                         )
                         (reset-button) ; reset button
                     }
@@ -2709,19 +2581,14 @@
             ; ten times a second where a Xiaomi one asks three.
             (if (!= model 1)
                 {
+                    (def app-stage (array-create 61))
                     (def app-f-b0 (array-create 61))
                     (def app-f-b4 (array-create 15))
-                    (def app-f-7b (array-create 15))
-                    (def app-f-25 (array-create 11))
-                    (def app-f-75 (array-create 11))
-                    (def app-f-33 (array-create 13)) ; the BMS reads, also prepared
-                    (def app-f-35 (array-create 11))
-                    (def app-f-31 (array-create 11))
                     (def app-f-40 (array-create 39))
                 }
             )
             (setq cur-cells (let ((n (conf-get 'si-battery-cells))) (if (> n 0) n 10)))
-            (setq cur-wh-tot (* 0.85 (conf-get 'si-battery-ah) (* 3.7 (conf-get 'si-battery-cells))))
+            (refresh-capacity)
             (setq cur-cap (app-clamp16 (* (conf-get 'si-battery-ah) 1000)))
             ; timestamps captured at load are frozen into the image - reset them
             ; here or the first measurement after a boot compares against a
@@ -2778,8 +2645,6 @@
             (if (!= model 1)
                 (let ((dl (buflen tx-frame)))
                     {
-                        (def combo11 (array-create (+ dl 11)))
-                        (def combo13 (array-create (+ dl 13)))
                         (def combo15 (array-create (+ dl 15)))
                         (def combo39 (array-create (+ dl 39)))
                         (def combo61 (array-create (+ dl 61)))

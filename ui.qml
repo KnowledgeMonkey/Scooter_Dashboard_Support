@@ -137,7 +137,7 @@ Item {
     property bool statePending: false
     property double statePendingSince: 0
     readonly property var settingsMsgs: ["model", "general", "temps", "modes",
-        "secret", "apply", "gesture", "misc", "rear", "cruise", "alarm", "sound", "beeps", "ramp", "start", "taps", "entry", "commutation"]
+        "secret", "apply", "gesture", "misc", "rear", "cruise", "alarm", "sound", "beeps", "ramp", "start", "taps", "entry", "flasher", "commutation", "identity"]
 
     // The low three bits hold the first tap. Keep the editable draft even
     // when the rider temporarily changes the sequence length in the form.
@@ -924,11 +924,47 @@ Item {
         }
     }
 
+    function packIdentity(sn, versions) {
+        sn = sn.trim().toUpperCase()
+        if (sn && !/^[A-Z0-9]{14}$/.test(sn)) return null
+        var out = []
+        for (var i = 0; i < 14; i += 2)
+            out.push(sn ? sn.charCodeAt(i) + 256 * sn.charCodeAt(i+1) : 0)
+        for (var j = 0; j < 4; j++) {
+            var v = versions[j].trim()
+            if (!/^[0-9][.][0-9][.][0-9]$/.test(v)) return null
+            out.push(parseInt(v.split(".").join(""),16))
+        }
+        return out
+    }
+
+    function unpackIdentity(words) {
+        var sn = ""
+        for (var i = 0; i < 7; i++)
+            if (+words[i]) sn += String.fromCharCode(words[i] & 255, words[i] >> 8)
+        var out = [sn]
+        for (var j = 7; j < 11; j++)
+            out.push(("00" + Number(words[j]).toString(16)).slice(-3).split("").join("."))
+        return out
+    }
+
     function saveAllSettings() {
         if (!settingsLoaded || saving)
             return
+        if (flashEnabled.checked && (packTaps() & 63) === 9) {
+            swipeView.currentIndex = 3
+            VescIf.emitStatusMessage("Lichthupe conflicts with a profile sequence starting with two brake taps.", false)
+            return
+        }
+        var ident = packIdentity(serialId.text, [drvId.text, bleId.text, bmsId.text, extId.text])
+        if (!ident) {
+            swipeView.currentIndex = 5
+            VescIf.emitStatusMessage("Check the serial number and version fields.", false)
+            return
+        }
         saving = true
         saveTimeout.restart()
+        saveGroup("identity", ident)
         // One call per group, values in the order setting-groups lists them.
         saveGroup("misc", [boolAtom(lightOnBoot), readSpeed(buttonSpeed, 1), boolAtom(useMph),
             boolAtom(bmsSoc), boolAtom(secretExitOnLock),
@@ -979,6 +1015,7 @@ Item {
 
         saveGroup("start", [Math.max(0, readSpeed(secretStartSpeed, 1))])
         saveGroup("entry", [Math.max(0, readSpeed(secretEntrySpeed, 1))])
+        saveGroup("flasher", [boolAtom(flashEnabled)])
         saveGroup("commutation", [drivePresses.currentIndex > 0 ? "true" : "false",
             drivePresses.currentIndex > 0 ? drivePresses.currentIndex - 1 : 4,
             comboFromBoxes(driveBrake, driveThrottle), boolAtom(driveLocked)])
@@ -1017,7 +1054,7 @@ Item {
     // misc first, exactly as send-settings orders it: it carries the mph switch, and
     // every speed after it is formatted for whichever unit it sets
     readonly property var cfgKeys: ["misc", "general", "temps", "modes", "secret",
-        "apply", "gesture", "rear", "cruise", "alarm", "sound", "beeps", "ramp", "start", "taps", "entry", "commutation"]
+        "apply", "gesture", "rear", "cruise", "alarm", "sound", "beeps", "ramp", "start", "taps", "entry", "flasher", "commutation"]
 
     function cfgExport() {
         var out = ["vss-settings 1"]
@@ -1086,6 +1123,13 @@ Item {
         if (parts[0] === "model") {
             loadedModel = Number.parseInt(parts[1])
             modelBox.currentIndex = loadedModel
+        } else if (parts[0] === "identity") {
+            var decoded = unpackIdentity(parts.slice(1))
+            serialId.text = decoded[0]
+            drvId.text = decoded[1]
+            bleId.text = decoded[2]
+            bmsId.text = decoded[3]
+            extId.text = decoded[4]
         } else if (parts[0] === "general") {
             softwareAdc.checked = parseBoolToken(parts[1])
             softwareAdc2.checked = parseBoolToken(parts[2])
@@ -1094,6 +1138,8 @@ Item {
             setSpeed(minSpeed, parts[5], 1)
             appEnable.checked = parseBoolToken(parts[6])
             idleDisplay.currentIndex = Number.parseInt(parts[7]) || 0
+        } else if (parts[0] === "flasher") {
+            flashEnabled.checked = parseBoolToken(parts[1])
         } else if (parts[0] === "commutation") {
             const n = parts.length > 2 ? Number(parts[2]) : 4
             drivePresses.currentIndex = parseBoolToken(parts[1]) && n >= 0 && n <= 5 ? 1 + n : 0
@@ -1787,10 +1833,10 @@ Item {
                 color: root.cWell
 
                 Rectangle {
-                    width: secTrack.width / 4
+                    width: secTrack.width / 5
                     height: parent.height
                     radius: parent.radius
-                    x: (swipeView.currentIndex - 1) * secTrack.width / 4
+                    x: (swipeView.currentIndex - 1) * secTrack.width / 5
                     color: root.cEdge
                     Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 }
@@ -1798,9 +1844,9 @@ Item {
                 Row {
                     anchors.fill: parent
                     Repeater {
-                        model: ["General", "Modes", "Setup", "el sus"]
+                        model: ["General", "Modes", "Setup", "el sus", "ID"]
                         Item {
-                            width: secTrack.width / 4
+                            width: secTrack.width / 5
                             height: secTrack.height
                             Label {
                                 anchors.centerIn: parent
@@ -2996,6 +3042,24 @@ Item {
                                     Layout.topMargin: 8
                                     spacing: 4
 
+                                    Switch {
+                                        id: flashEnabled
+                                        objectName: "flashEnabled"
+                                        text: "Lichthupe"
+                                        checked: false
+                                        onToggled: root.markDirty()
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        text: "Tap and release the brake three times, with no throttle or button. The headlight changes once for 0.25 s, then returns to its previous setting."
+                                    }
+                                    Label {
+                                        visible: flashEnabled.checked && (root.packTaps() & 63) === 9
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        text: "Change the profile shortcut first. Two leading brake taps conflict with Lichthupe."
+                                    }
                                     Label { text: "FOC / BLDC"; font.bold: true; Layout.bottomMargin: 3 }
                                     Button {
                                         text: "Check drive status"
@@ -4118,6 +4182,54 @@ Item {
                                     Label { font.bold: true; text: "Alarm Siren"; Layout.fillWidth: true }
                                     CheckBox { id: alarmTone; spacing: 4; padding: 7; indicator: Rectangle { implicitWidth: 40; implicitHeight: 22; x: parent.leftPadding; y: parent.height / 2 - height / 2; radius: 11; color: parent.checked ? root.cAccentBg : root.cTrack; opacity: parent.enabled ? 1 : 0.45; Behavior on color { ColorAnimation { duration: 140 } } Rectangle { y: 3; width: 16; height: 16; radius: 8; color: parent.parent.checked ? root.cAccent : root.cDim2; x: parent.parent.checked ? 21 : 3; Behavior on color { ColorAnimation { duration: 140 } } Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } } } } }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+            Page {
+                ScrollView {
+                    id: idScroll
+                    anchors.fill: parent
+                    contentWidth: availableWidth
+                    clip: true
+                    ColumnLayout {
+                        width: idScroll.availableWidth
+                        spacing: 10
+                        Label { text: "Ninebot  /  G30D - G30LD"; font.bold: true; font.pointSize: root.titleSize }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "These values change app replies only. They do not update firmware. The original dashboard may report its own BLE version."
+                        }
+                        Button { text: appEnable.checked ? "App support enabled" : "Enable app support"; checkable: true; checked: appEnable.checked; onClicked: appEnable.checked = checked }
+                        Label { text: "Controller serial number"; font.bold: true }
+                        TextField { id: serialId; Layout.fillWidth: true; placeholderText: "Empty uses VESC ID"; selectByMouse: true }
+                        Label { text: "14 letters or digits - stored on this controller only"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        GridLayout {
+                            columns: 2
+                            Layout.fillWidth: true
+                            Label { text: "DRV - Controller"; Layout.fillWidth: true }
+                            TextField { id: drvId; text: "7.0.0"; Layout.preferredWidth: 105; selectByMouse: true }
+                            Label { text: "BLE - Dashboard"; Layout.fillWidth: true }
+                            TextField { id: bleId; text: "7.0.0"; Layout.preferredWidth: 105; selectByMouse: true }
+                            Label { text: "BMS - Internal"; Layout.fillWidth: true }
+                            TextField { id: bmsId; text: "7.0.0"; Layout.preferredWidth: 105; selectByMouse: true }
+                            Label { text: "BMS2 - External"; Layout.fillWidth: true }
+                            TextField { id: extId; text: "7.0.0"; Layout.preferredWidth: 105; selectByMouse: true }
+
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "Use x.y.z with one digit per part. Save while stationary. Reconnect the app to refresh."
+                        }
+                        Button {
+                            text: "Use VESC defaults"
+                            onClicked: {
+                                serialId.text = ""
+                                drvId.text = bleId.text = bmsId.text = extId.text = "7.0.0"
+                                root.markDirty()
                             }
                         }
                     }

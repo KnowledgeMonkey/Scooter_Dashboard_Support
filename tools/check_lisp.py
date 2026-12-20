@@ -235,6 +235,8 @@ def main():
         collect_defs(n, defs)
     tables = {n[1]: n[3] for n in tree if isinstance(n, list) and len(n) == 4
               and n[0] == "def" and n[2] == "'" and isinstance(n[3], list)}
+    for group in tables.get("state-defaults", []):
+        defs.update(group[1:])
     if "setting-defs" in tables:
         # The startup loop defines each setting except these separately handled keys.
         aliases = {"ver-code", *tables["speed-settings"]}

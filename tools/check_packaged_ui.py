@@ -88,6 +88,19 @@ Item {
                     }
                     return null
                 }
+                const flash = findField(dashboard, "flashEnabled")
+                if (!flash || flash.checked) throw new Error("Flash default")
+                dashboard.applySettingsLine("flasher true")
+                if (!flash.checked || dashboard.cfgExport().indexOf("flasher true") < 0)
+                    throw new Error("Flash backup")
+                dashboard.applySettingsLine("flasher false")
+                const words = dashboard.packIdentity("ABCDEFGHIJKLMN", ["1.8.7", "1.1.4", "1.5.5", "0.0.0"])
+                if (words.length !== 11 || words[0] !== 16961 || words[7] !== 391 ||
+                    dashboard.unpackIdentity(words)[0] !== "ABCDEFGHIJKLMN")
+                    throw new Error("Identity encoding")
+                dashboard.applySettingsLine("identity " + words.join(" "))
+                if (dashboard.cfgExport().indexOf("identity ") >= 0)
+                    throw new Error("Private ID leaked into profile backup")
                 const presses = findField(dashboard, "drivePresses")
                 const brake = findField(dashboard, "driveBrake")
                 const throttle = findField(dashboard, "driveThrottle")
