@@ -388,19 +388,20 @@ The MOSFET's tab is the Drain and sits at battery voltage - treat it as live.
 
 https://github.com/Koxx3/SmartESC_STM32_v2 (VESC firmware for Xiaomi ESCs)
 
-## 1.8-pre.3 · One test package
+## 1.8-pre.4 · One test package
 
-[**Download Scooter-Dashboard-1.8-pre.3.vescpkg**](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/download/1.8-pre.3/Scooter-Dashboard-1.8-pre.3.vescpkg) · [Release notes](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.8-pre.3) · [Preview source](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/tree/1.8-pre.3)
+[**Download Scooter-Dashboard-1.8-pre.4.vescpkg**](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/download/1.8-pre.4/Scooter-Dashboard-1.8-pre.4.vescpkg) · [Release notes](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.8-pre.4) · [Preview source](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/tree/1.8-pre.4)
 
-The preview combines all three features in a single install. The source on this page is the main branch. Use the preview link for the matching code.
+The preview combines all four features in a single install. The source on this page is the main branch. Use the preview link for the matching code.
 
 | Where in VESC Tool | What to configure |
 | --- | --- |
-| General → Gestures → FOC / BLDC | Choose Brake, Throttle, Locked and Off, Hold or 1–5 power button taps. Hold requires a lever. Release both levers and keep the wheel still. Use **Check drive status** to inspect the output gate and neutral readings. [Diagnostic guide](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/blob/1.8-pre.3/DRIVE-DIAGNOSTICS.md) |
+| Music | Use Demo and Play with one FOC controller on a secured bench with the wheel clear. Stop before touching the wheel. [Import guide for MIDI, MP3 and WAV](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/blob/1.8-pre.4/README.md#music). USB recommended for audio clips. |
+| General → Gestures → FOC / BLDC | Choose Brake, Throttle, Locked and Off, Hold or 1–5 power button taps. Hold requires a lever. Release both levers and keep the wheel still. Use **Check drive status** to inspect the output gate and neutral readings. [Diagnostic guide](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/blob/1.8-pre.4/DRIVE-DIAGNOSTICS.md) |
 | General → Gestures → Lichthupe | Off by default. Tap and release the brake three times without throttle or power button input. Keep each tap and gap under 450 ms. The headlight changes once for 250 ms, then returns to normal. An already lit headlight goes briefly dark. A profile shortcut starting with two brake taps conflicts. |
 | ID | Set a 14-character serial and DRV, BLE, BMS and BMS2 values reported to Ninebot apps. The actual firmware is unchanged. Empty serial uses the controller-derived ID. The ID is excluded from profile exports. |
 
 > [!WARNING]
-> Install directly over standalone G30-ID V2 or the combined 1.8-pre.2 on the same controller. Back up profiles first and record ID values separately. Keep the current model and skip reset. V2 keeps its original slots. Verify profiles and ID after a reboot. V1, mixed or damaged layouts are unverified. Never clear a recovery marker manually.
+> Install directly over standalone G30-ID V2 or combined 1.8-pre.2/3 on the same controller. Back up profiles first and record ID values separately. Keep the current model and skip reset. V2 keeps its original slots. Verify profiles and ID after a reboot. V1, mixed or damaged layouts are unverified. Never clear a recovery marker manually.
 
 Both motor modes must already be configured on a single controller. A switch also flips motor direction inversion. Test on a secured bench with the drive wheel clear. Check the Lisp console for image-save errors before restarting. Hardware validation, SHU connectivity and the intermittent Bluetooth firmware read error remain open. [Release 1.7](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.7) is an earlier version with reported issues.
