@@ -952,7 +952,7 @@ Item {
         if (!settingsLoaded || saving)
             return
         if (flashEnabled.checked && (packTaps() & 63) === 9) {
-            swipeView.currentIndex = 3
+            swipeView.currentIndex = 1
             VescIf.emitStatusMessage("Lichthupe conflicts with a profile sequence starting with two brake taps.", false)
             return
         }
@@ -3061,31 +3061,6 @@ Item {
                                         text: "Change the profile shortcut first. Two leading brake taps conflict with Lichthupe."
                                     }
                                     Label { text: "FOC / BLDC"; font.bold: true; Layout.bottomMargin: 3 }
-                                    Button {
-                                        text: "Check drive status"
-                                        enabled: !root.saving && !root.isSlave
-                                        onClicked: {
-                                            driveReport.text = "Waiting for controller..."
-                                            idleTimeout.stop()
-                                            driveReportTimeout.restart()
-                                            idleReport.text = ""
-                                            root.sendCode("(send-data (str-merge \"gate \" (to-str (list drive-hold off lock (start-speed-reached cur-speed-kmh) (app-is-output-disabled) (get-fault) (app-adc-range-ok) (gesture-levers true) img-ok))))")
-                                        }
-                                    }
-                                    Label {
-                                        id: driveReport
-                                        Timer { id: driveReportTimeout; interval: 3000; onTriggered: driveReport.text = "No reply. Check the VESC connection and Lisp console." }
-                                        Layout.fillWidth: true
-                                        wrapMode: Text.WordWrap
-                                        text: "81 / 82 confirms motor settings. Keep the wheel stopped and both levers released until neutral is confirmed."
-                                    }
-
-                                    Label {
-                                        id: idleReport
-                                        Layout.fillWidth: true
-                                        wrapMode: Text.WordWrap
-                                        visible: text.length > 0
-                                    }
                                     RowLayout {
                                         Layout.fillWidth: true
                                         spacing: 6
@@ -3113,6 +3088,37 @@ Item {
                                             Component.onCompleted: { popup.contentItem.boundsBehavior = Flickable.StopAtBounds; popup.contentItem.interactive = false }
                                             delegate: comboItem
                                         }
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        opacity: 0.8
+                                        text: "Select the levers and number of power button taps. Hold uses the selected levers alone. Locked requires the scooter to be locked."
+                                    }
+                                    Button {
+                                        text: "Check drive status"
+                                        enabled: !root.saving && !root.isSlave
+                                        onClicked: {
+                                            driveReport.text = "Waiting for controller..."
+                                            idleTimeout.stop()
+                                            driveReportTimeout.restart()
+                                            idleReport.text = ""
+                                            root.sendCode("(send-data (str-merge \"gate \" (to-str (list drive-hold off lock (start-speed-reached cur-speed-kmh) (app-is-output-disabled) (get-fault) (app-adc-range-ok) (gesture-levers true) img-ok))))")
+                                        }
+                                    }
+                                    Label {
+                                        id: driveReport
+                                        Timer { id: driveReportTimeout; interval: 3000; onTriggered: driveReport.text = "No reply. Check the VESC connection and Lisp console." }
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        text: "81 / 82 confirms motor settings. Keep the wheel stopped and both levers released until neutral is confirmed."
+                                    }
+
+                                    Label {
+                                        id: idleReport
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        visible: text.length > 0
                                     }
                                 }
 
@@ -4190,10 +4196,12 @@ Item {
             Page {
                 ScrollView {
                     id: idScroll
+                    contentHeight: idColumn.implicitHeight
                     anchors.fill: parent
                     contentWidth: availableWidth
                     clip: true
                     ColumnLayout {
+                        id: idColumn
                         width: idScroll.availableWidth
                         spacing: 10
                         Label { text: "Ninebot  /  G30D - G30LD"; font.bold: true; font.pointSize: root.titleSize }
@@ -4202,7 +4210,7 @@ Item {
                             wrapMode: Text.WordWrap
                             text: "These values change app replies only. They do not update firmware. The original dashboard may report its own BLE version."
                         }
-                        Button { text: appEnable.checked ? "App support enabled" : "Enable app support"; checkable: true; checked: appEnable.checked; onClicked: appEnable.checked = checked }
+                        Button { text: appEnable.checked ? "App support enabled" : "Enable app support"; checkable: true; checked: appEnable.checked; onClicked: { appEnable.checked = checked; root.markDirty() } }
                         Label { text: "Controller serial number"; font.bold: true }
                         TextField { id: serialId; Layout.fillWidth: true; placeholderText: "Empty uses VESC ID"; selectByMouse: true }
                         Label { text: "14 letters or digits - stored on this controller only"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
