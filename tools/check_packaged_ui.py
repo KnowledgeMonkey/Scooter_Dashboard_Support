@@ -88,6 +88,10 @@ Item {
                     }
                     return null
                 }
+                const normalCruise = findField(dashboard, "normalCruise")
+                dashboard.cfgImport(previous + "\\nnormal 2.5 false")
+                if (!normalCruise || normalCruise.checked || dashboard.cfgLines.ramp !== "ramp 2.5")
+                    throw new Error("V2 ramp or cruise backup import")
                 const flash = findField(dashboard, "flashEnabled")
                 if (!flash || flash.checked) throw new Error("Flash default")
                 dashboard.applySettingsLine("flasher true")

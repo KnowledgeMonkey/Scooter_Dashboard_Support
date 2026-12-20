@@ -394,9 +394,9 @@ The MOSFET's tab is the Drain and sits at battery voltage - treat it as live.
 
 https://github.com/Koxx3/SmartESC_STM32_v2 (VESC firmware for Xiaomi ESCs)
 
-## 1.8-pre.2 · Single package preview
+## 1.8-pre.3 · Single package preview
 
-This build combines the ID tab, the FOC/BLDC binding and drive diagnostics in one package. Back up your settings. If you have used a separate G30-ID build on this controller, do not install this over it. Those builds used slots 114–122 for unrelated data. There is no automatic migration or clearing of the switch marker.
+Install directly over standalone G30-ID V2 or the combined 1.8-pre.2 on the same controller. Back up profiles first and record ID values separately. Keep the current model and skip reset. V2 keeps its original slots. Verify profiles and ID after a reboot. V1, mixed or damaged layouts are unverified. Never clear a recovery marker manually.
 
 - **General → Gestures → FOC / BLDC** supports Off, Hold or 1–5 power button taps, Brake, Throttle and Locked. A hold requires a lever. Release both levers and keep the wheel still. See [Drive diagnostics](DRIVE-DIAGNOSTICS.md).
 - **General → Gestures → Lichthupe** is off by default. Tap and release the brake three times without throttle or button input. Keep each press and gap under 450 ms. The headlight changes once for 250 ms, then follows its normal setting. An already lit headlight goes briefly dark. Avoid using it where continuous illumination is necessary. A profile shortcut starting with two brake taps conflicts and must be changed before enabling Lichthupe.

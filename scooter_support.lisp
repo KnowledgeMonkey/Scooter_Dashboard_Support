@@ -3,31 +3,12 @@
 ; so >0 already means "past the configured start voltage" - this is just an
 ; epsilon against float noise, not a user-facing deadband.
 (def adc-touch 0.02)
-(def last-alarm-code 0) ; the code the app reads back after an alarm has cleared
-(def min-speed 1) ; legal kick-start speed, km/h
-(def secret-start-speed 1)
-(def ramp-level 0.0)
 (def ramp-tick (systime))
-(def ramp-ready false)
-(def ramp-rest-since nil)
 (def button-safety-speed (/ 0.1 3.6)) ; disabling button above 0.1 km/h (due to safety reasons)
 
 ; load-settings converts every profile speed to m/s before the first apply-mode.
-(def eco-speed 0.0)
-(def drive-speed 0.0)
-(def sport-speed 0.0)
-(def secret-eco-speed 0.0)
-(def secret-drive-speed 0.0)
-(def secret-sport-speed 0.0)
-(def drive-hold nil)
-(def drive-tick 0)
-(def drive-notice 0)
-(def drive-notice-time 0)
-(def entry-click-ok true)
-(def entry-hold-ok true)
 (def slip-erpm 1200.0) ; wheel spread that counts as slip, from VESC's own at boot
 (def slip-hold 2.0) ; seconds the slip lamp stays on after the last one
-(def slip-time 0)
 
 ; -> Code starts here (DO NOT CHANGE ANYTHING BELOW THIS LINE IF YOU DON'T KNOW WHAT YOU ARE DOING)
 
@@ -40,52 +21,46 @@
 ; Non-zero defaults and protocol constants.
 (def tx-base 7) ; first dash field in tx-frame
 (def rx-hdr 0x5aa5) ; frame header, how far past len the checksum reaches, the
-(def rx-pre 4)      ; extra address byte Ninebot has, and what its len does not
-(def rx-o 1)        ; count that Xiaomi's does
 (def thr-idx 5) ; throttle byte in uart-buf
 (def brk-idx 6) ; brake byte in uart-buf
-(def speedmode 4)
 (def beep-time (systime)) ; when the last beep byte actually went out
 (def rx-gap-avg 0.05) ; running average gap between lever frames
-(def flash-step -1)
 (def flash-at nil)
-(def lamp-sent false)
-(def tap-key -1) ; wait for neutral at startup and after interruptions
-(def lever-armed true)
 (def can-ids '())
-(def gyro-src -1)
 (def cur-bms-temp -100.0) ; no BMS reporting
 (def cur-cells 10)
 (def g2-aux 0x40)      ; last G2 horn / turn signal byte, for edge detection
-(def thr-rest 255)
-(def brk-rest 255)
 (def dash-tx-iv 0.05)
 (def cur-soh 100)   ; pack health, from the BMS when there is one
-(def cruise-blocked true)
 (def cruise-v1-start 0.3) ; ADC1 start voltage, read from the app config at activation
 (def calib-stage 'idle) ; 'idle / 'prep / 'settle / 'measure / 'release
-(def calib-slots 4) ; toggles per position - even, so off and on get equal weight
 (def calib-channel 'thr) ; 'thr or 'brk - which raw signal to sample
-(def calib-prep-duration 3.0) ; time to get into position before sampling
-(def calib-settle-duration 0.5) ; after a light toggle, before sampling
-(def calib-sample-duration 0.5) ; averaging window per light state
-(def calib-release-duration 3.0) ; grace window after the last step to let go
 
 @const-start
 
 ; Initialize state by type before loading user settings.
 (def state-defaults '(
-    (0 rx-sub tx-hdr-sum press-time presses alarm alarm-time feedback
+    (3.0 calib-prep-duration calib-release-duration)
+    (0.5 calib-settle-duration calib-sample-duration)
+    (255 thr-rest brk-rest)
+    (4 rx-pre speedmode calib-slots)
+    (-1 flash-step tap-key gyro-src)
+    (1 min-speed secret-start-speed rx-o)
+    (false ramp-ready lamp-sent)
+    (true entry-click-ok entry-hold-ok lever-armed cruise-blocked)
+    (0 last-alarm-code drive-tick drive-notice drive-notice-time slip-time
+        rx-sub tx-hdr-sum press-time presses alarm alarm-time feedback
         last-rx flash-edge tap-left tap-tick lever-state lever-since can-ids-time
         gyro-probe cur-trip cur-odo cur-runtime cur-cap app-boot-time app-cache-time
         app-slow-time app-slow-step app-todo pend-dev pend2-dev pend2-reg pend2-n
         pend-reg pend-n dash-tx-time cur-cell-mv blink-since cruise-since cruise-shown-time
         dash-thr-raw dash-brk-raw calib-phase calib-slot calib-since calib-off-cnt calib-on-cnt)
-    (0.0 lev-thr lev-brk cur-speed-kmh cur-batt cur-vin cur-amps cur-range
+    (0.0 ramp-level eco-speed drive-speed sport-speed secret-eco-speed secret-drive-speed secret-sport-speed
+        lev-thr lev-brk cur-speed-kmh cur-batt cur-vin cur-amps cur-range
         cur-fet cur-mot cur-fet-max cur-mot-max cur-maxkmh base-dist base-wh
         base-wh-chg cur-wh-tot cruise-ref thr-corr-v calib-off-sum calib-on-sum calib-off-rel
         calib-on-rel)
-    (false off lock light unlock use-defaults brake-start-known warn-temp
+    (false ramp-rest-since drive-hold off lock light unlock use-defaults brake-start-known warn-temp
         bms-active bms-warn b0-wanted levers-active app-pend dash-power-held app-pend2
         pwm-started blink-state cruising cruise-thr-released)
 ))
@@ -111,27 +86,28 @@
     (bms-temp-lo 98 f 0.0) ; pack too cold to charge or pull hard
     (show-batt-in-idle 6 b false) ; show idle-display instead of speed at idle, normal modes
     (min-speed-kmh 7 f 1.0)
-    (secret-start-kmh 115 f 1.0)
-    (profile-taps 116 i 0)
-    (secret-entry-kmh 117 f 0.0)
-    ; Reserved for ID only. Leave the switch transaction marker at 119.
-    (ids0 2 i 0)
-    (ids1 3 i 0)
-    (ids2 47 i 0)
-    (ids3 48 i 0)
-    (ids4 49 i 0)
-    (ids5 50 i 0)
-    (ids6 86 i 0)
-    (id-drv 125 i 1792)
-    (id-ble 126 i 1792)
+    (secret-start-kmh 115 f 1.0 111)
+    (profile-taps 116 i 0 2)
+    (secret-entry-kmh 117 f 0.0 3)
+    ; Columns: key, combined slot, type, default, optional V2 slot.
+    ; Motor transaction: 119 on combined, 48 on V2. Slot 72 pins the V2 layout.
+    (ids0 2 i 0 114)
+    (ids1 3 i 0 115)
+    (ids2 47 i 0 116)
+    (ids3 48 i 0 117)
+    (ids4 49 i 0 118)
+    (ids5 50 i 0 119)
+    (ids6 86 i 0 120)
+    (id-drv 125 i 1792 121)
+    (id-ble 126 i 1792 122)
     (id-bms 123 i 1792)
     (id-ext 124 i 1792)
     (flash-enabled 127 b false)
-    (bldc-shortcut 118 b false)
-    (drive-presses 120 i 4)
-    (drive-combo 121 i 3)
-    (drive-locked 122 b false)
-    (legal-ramp-seconds 114 f 1.0)
+    (bldc-shortcut 118 b false 47)
+    (drive-presses 120 i 4 49)
+    (drive-combo 121 i 3 50)
+    (drive-locked 122 b false 86)
+    (legal-ramp-seconds 114 f 1.0 112)
     (alarm-tone 8 b true)
     (alarm-speed-threshold 9 f 0.5) ; speed in km/h to trigger alarm
     (alarm-gyro-threshold 10 f 10.0) ; change in degree/s to trigger alarm
@@ -223,6 +199,7 @@
     (cruise-toggle-beep 107 b true)
     (horn-beep 108 b true)
     (find-beep 109 b true)
+    (normal-cruise-allow 113 b true)
     (alarm-beep 110 b true)
 ))
 
@@ -264,6 +241,7 @@
     (commutation bldc-shortcut drive-presses drive-combo drive-locked)
     (taps profile-taps)
     (start secret-start-kmh)
+    (normal normal-cruise-allow)
     (ramp legal-ramp-seconds)
     (sound profile-change-beep)
     (beeps power-on-beep power-off-beep lock-beep unlock-beep locked-button-beep cruise-start-beep cruise-stop-beep cruise-toggle-beep horn-beep find-beep alarm-beep)
@@ -283,9 +261,40 @@
 ; every bool saved as false came back as "never written" and was replaced by its
 ; default. Any bool defaulting to true could therefore never be turned off.
 ; 'unset is what an empty slot answers now, and nothing else can collide with it.
+(def v2-layout nil)
+(def motor-slot 119)
+; V2 always initializes secret start at 111. Combined initializes 115 instead.
+; An untouched serial has no words, a cleared serial has zero words.
+; A live serial can even contain the exact switch marker in word six.
+(defun select-layout () {
+    (var word (eeprom-read-i 115))
+    (var mark (eeprom-read-i 119))
+    (setq v2-layout (= (or (eeprom-read-i 72) 0) 7202))
+    (if (and (not v2-layout) (eq (eeprom-read-i 0) settings-version)
+             (eeprom-read-f 111)
+             (or (and (not word) (not mark))
+                 (and word (>= word 0x3030) (<= word 0x5a5a) (> (or (eeprom-read-i 118) 0) 1))
+                 (and word (= word 0) mark (= mark 0) (= (or (eeprom-read-i 120) -1) 0)
+                      (= (or (eeprom-read-i 116) -1) 0)
+                      (= (or (eeprom-read-i 118) -1) 0))))
+        {
+            (eeprom-store-i 72 7202)
+            (if (!= (or (eeprom-read-i 72) 0) 7202) { (guard-drive) (exit-error 'layout-write) })
+            (setq v2-layout true)
+        })
+    (setq motor-slot (if v2-layout 48 119))
+})
+
+(defun setting-row (name)
+    (let ((d (assoc setting-defs name)))
+        (if (and v2-layout (> (length d) 3))
+            (if (eq name 'legal-ramp-seconds) '(112 f 0.0)
+                (cons (ix d 3) (cdr d)))
+            d)))
+
 (defun read-setting (name)
     {
-        (var d (assoc setting-defs name))
+        (var d (setting-row name))
         (var ty (second d))
         (var v (if (eq ty 'f) (eeprom-read-f (first d)) (eeprom-read-i (first d))))
         (if (eq v nil) 'unset (if (eq ty 'b) (!= v 0) v))
@@ -301,7 +310,7 @@
 ; of the system off.
 (defun write-setting (name val)
     {
-        (var d (assoc setting-defs name))
+        (var d (setting-row name))
         (var addr (first d))
         (var ty (second d))
         (var new (if (eq ty 'b) (if val 1 0) val))
@@ -363,7 +372,7 @@
         (loopforeach g setting-groups
             (loopforeach n (cdr g)
                 (if (not (member n speed-settings))
-                    (set n (let ((v (read-setting n))) (if (eq v 'unset) (eval n) v))))))
+                    (set n (let ((v (read-setting n))) (if (eq v 'unset) (if (and v2-layout (eq n 'legal-ramp-seconds)) 0.0 (eval n)) v))))))
         ; The optional raw brake threshold was added after the initial FW 7.00.
         (setq brake-start-known (eq (first (trap (conf-get 'adc-v2-start))) 'exit-ok))
         (setq flash-step -1)
@@ -385,7 +394,7 @@
         (if (< min-speed 0) (setq min-speed 0.0))
         ; Snapshot the old shared value once, even when it equals the table default.
         (if (eq (read-setting 'secret-start-kmh) 'unset)
-            (eeprom-store-f (first (assoc setting-defs 'secret-start-kmh)) min-speed))
+            (eeprom-store-f (first (setting-row 'secret-start-kmh)) min-speed))
         (setq secret-start-speed (setting-def 'secret-start-kmh))
         (if (< secret-start-speed 0) (setq secret-start-speed 0.0))
         (if (not (and (>= legal-ramp-seconds 0.0) (<= legal-ramp-seconds 10.0)))
@@ -555,9 +564,10 @@
 
 ; Enable/disable the cruise feature live from the Control tab. Persisted so it
 ; survives a reboot, and cancels any active hold when switched off.
+(defun cruise-available () (and cruise-allow (or unlock normal-cruise-allow)))
 (defun ctrl-cruise (on)
     {
-        (setq cruise-enabled (and on cruise-allow))
+        (setq cruise-enabled (and on (cruise-available)))
         (write-setting 'cruise-enabled cruise-enabled)
         (if (not cruise-enabled) (cruise-cancel))
     }
@@ -621,7 +631,7 @@
             (str-from-n (send-state-maxkmh) "%.0f ")
             (tf cruising)
             (tf cruise-enabled)
-            (tf cruise-allow)
+            (tf (cruise-available))
             (tf img-ok)
             (str-from-n cur-fet-max "%.0f ")
             (str-from-n cur-mot-max "%.0f ")
@@ -676,7 +686,7 @@
 ; ones below that divide by it
 (defun setting-def (n)
     (let ((v (if use-defaults 'unset (read-setting n))))
-        (if (eq v 'unset) (ix (assoc setting-defs n) 2) v))
+        (if (eq v 'unset) (ix (setting-row n) 2) v))
 )
 
 (defun setting-str (n)
@@ -1081,7 +1091,7 @@
 ; PID-holds the speed and mirrors current to the slaves. Any lever input
 ; returns control instantly at firmware level; we just release the button.
 (defun handle-cruise(speed-kmh)
-    (if (and cruise-allow cruise-enabled (not off) (not lock) (<= lev-brk adc-touch) (eq calib-stage 'idle))
+    (if (and (cruise-available) cruise-enabled (not off) (not lock) (<= lev-brk adc-touch) (eq calib-stage 'idle))
         {
             (var thr lev-thr)
             (if cruising
@@ -1573,61 +1583,29 @@
 ; the app's writes all land as a bit for the feature loop to pick up
 (defun app-todo+ (bit) (atomic (setq app-todo (bitwise-or app-todo bit))))
 
-(defun app-write (reg val)
-    (cond
-        ; lock and unlock are only valid in non-riding mode
-        ((or (= reg 0x70) (= reg 0x71))
-            (if (and (!= val 0) (<= (abs cur-speed-kmh) 0.5))
-                (app-todo+ (if (= reg 0x70) 32 128))))
-        ((= reg 0x75) (let ((m (cond ((= val 1) 2) ((= val 2) 4) (t 1))))
-            (if (!= m speedmode) {
-                (setq speedmode m)
-                (app-todo+ 16)
-            })))
-        ; 0x7A is Reserved in the Ninebot protocol, so it is free for a proper
-        ; headlight switch. Note that changing the headlight ends the BLE
-        ; session on this hardware whatever triggers it - see docs/ninedash.md
-        ((or (= reg 0x7a) (= reg 0x76) (= reg 0x90)) (setq light (!= val 0)))
-        ((= reg 0x7c) (let ((v (and (!= val 0) cruise-allow)))
-            (if (not (eq v cruise-enabled)) {
-                (setq cruise-enabled v)
-                (app-todo+ 1)
-            })))
-        ((= reg 0x7d) (let ((v (!= val 0)))
-            (if (not (eq v auto-taillight)) {
-                (setq auto-taillight v)
-                (app-todo+ 2)
-            })))
-        ; The app's KERS selector, walk-mode and direct-power-control toggles
-        ; have no VESC equivalent, so they drive speed mode, secret and the
-        ; headlight instead.
-        ((= reg 0x7b) (let ((m (cond ((= val 1) 1) ((= val 2) 4) (t 2)))) ; weak eco, medium drive, strong sport
-            (if (!= m speedmode) {
-                (setq speedmode m)
-                (app-todo+ 16)
-            })))
-        ((= reg 0x77) (let ((u (!= val 0)))
-            (if (and (or secret-enabled (not u)) (not (eq u unlock)) (entry-speed-ok)) {
-                (setq unlock u)
-                (app-todo+ 16)
-            })))
-        ; 0x79 powerdown: the dashboard is powered separately from a VESC, so
-        ; this turns it off the same way the appUI button and a long press do,
-        ; rather than cutting the whole vehicle
-        ((= reg 0x79) (if (!= val 0) (app-todo+ 64)))
-        ((= reg 0x7e) (if (and find-beep (!= val 0)) (setq feedback 3))) ; find my scooter
-        ((or (= reg 0x91) (= reg 0x92)) (let ((v (!= val 0)))
-            (if (not (eq v alarm-tone)) {
-                (setq alarm-tone v)
-                (app-todo+ 4)
-            })))
-        ((= reg 0x17) (if (and (>= val 0) (<= val 999999) (!= val app-pin)) {
-            (setq app-pin val)
-            (app-build-pin)
-            (app-todo+ 8)
-        }))
+(defun app-change (key value bit)
+    (if (not (eq value (eval key))) { (set key value) (app-todo+ bit) }))
+
+(defun app-write (reg val) {
+    (var on (!= val 0))
+    (match (to-i reg)
+        (0x75 (app-change 'speedmode (match (to-i val) (1 2) (2 4) (_ 1)) 16))
+        (0x7b (app-change 'speedmode (match (to-i val) (1 1) (2 4) (_ 2)) 16))
+        (0x7c (app-change 'cruise-enabled (and on (cruise-available)) 1))
+        (0x7d (app-change 'auto-taillight on 2))
+        (0x77 (if (and (or secret-enabled (not on)) (entry-speed-ok))
+                  (app-change 'unlock on 16)))
+        (0x79 (if on (app-todo+ 64)))
+        (0x7e (if (and find-beep on) (setq feedback 3)))
+        (0x17 (if (and (>= val 0) (<= val 999999) (!= val app-pin)) {
+            (setq app-pin val) (app-build-pin) (app-todo+ 8) }))
+        (_ (cond
+            ((or (= reg 0x70) (= reg 0x71))
+                (if (and on (<= (abs cur-speed-kmh) 0.5)) (app-todo+ (if (= reg 0x70) 32 128))))
+            ((or (= reg 0x7a) (= reg 0x76) (= reg 0x90)) (setq light on))
+            ((or (= reg 0x91) (= reg 0x92)) (app-change 'alarm-tone on 4))))
     )
-)
+})
 
 (defun app-run-todo ()
     (if (!= app-todo 0)
@@ -1685,7 +1663,7 @@
             (0x7b (cond ((= speedmode 1) 1) ((= speedmode 4) 2) (t 0))) ; shows the speed mode
             (0x77 (if unlock 1 0))
             (0x76 (if light 1 0))
-            (0x7c (if (and cruise-allow cruise-enabled) 1 0))
+            (0x7c (if (and (cruise-available) cruise-enabled) 1 0))
             (0x7d (if auto-taillight 2 0)) ; the app writes 2 for on
             (0x24 (app-range-10m))
             (0x25 (app-range-10m))
@@ -1861,7 +1839,7 @@
         (let ((a (bufget-u8 uart-buf 7)))
             {
                 (if (= a 0x60) (if horn-beep (setq feedback 1))) ; refreshed while held
-                (if (and (= a 0x50) (!= g2-aux 0x50) cruise-allow (not off) (not lock)) {
+                (if (and (= a 0x50) (!= g2-aux 0x50) (cruise-available) (not off) (not lock)) {
                     (setq cruise-enabled (not cruise-enabled))
                     (if cruise-toggle-beep (setq feedback 2))
                     (app-todo+ 1) ; the flash write waits for the feature loop
@@ -2094,21 +2072,22 @@
                    (conf-set 'm-invert-direction dir) (conf-set 'motor-type mode)
                    (drive-pair mode dir))) '(exit-ok t)))
 
-; Slot 119 records the original pair before the two live config writes.
+; The layout-specific motor slot records the original pair before the two live config writes.
 ; A script restart between writes must keep the ADC output disabled.
 (defun guard-drive () { (setq drive-hold 'blocked) (app-disable-output -1) (set-current-rel 0) })
 (defun drive-mark (value)
-    (and (eeprom-store-i 119 value) (= (or (eeprom-read-i 119) -1) value)))
+    (and (eeprom-store-i motor-slot value) (= (or (eeprom-read-i motor-slot) -1) value)))
 (defun wait-drive (state) { (setq drive-tick (systime)) (setq drive-hold state) })
 (defun finish-drive ()
     (if (drive-mark 0) { (setq ramp-level 0.0) (wait-drive 'neutral) }))
 
 (defun resume-drive ()
-    (let ((mark (eeprom-read-i 119)))
+    (let ((mark (or (eeprom-read-i motor-slot) 0))
+          (flag (or (eeprom-read-i (if v2-layout 47 118)) 0)))
         ; Never treat a legacy serial word as a completed motor transaction.
-        (if (or (and mark (!= mark 0)) (> (or (eeprom-read-i 118) 0) 1)) {
+        (if (or (!= mark 0) (> flag 1)) {
             (guard-drive)
-            (if (and mark (>= mark 19760) (<= mark 19763) (<= (or (eeprom-read-i 118) 0) 1)) {
+            (if (and (>= mark 19760) (<= mark 19763) (<= flag 1)) {
                 (var mode (bitwise-and mark 2))
                 (var dir (bitwise-and mark 1))
                 (if (or (drive-pair mode dir) (drive-pair (- 2 mode) (- 1 dir)))
@@ -2470,15 +2449,14 @@
 
 (defun read-button-pin()
     {
-        (var sample-num 3)
         (var sample-sum 0)
 
-        (looprange i 0 sample-num {
+        (looprange i 0 3 {
             (sleep 0.02)
             (setq sample-sum (+ sample-sum (gpio-read 'pin-rx)))
         })
 
-        (= (if (> sample-sum (/ sample-num 2)) 1 0) 0)
+        (< sample-sum 2)
     }
 )
 
@@ -2552,6 +2530,7 @@
 )
 
 (defun main () {
+        (select-layout)
         (resume-drive)
         (load-settings)
 
@@ -2630,11 +2609,6 @@
                     (bufset-u8 tx-frame 13 0x04)
                     (bufset-u8 tx-frame 14 0x91)
                 })
-                (setq rx-hdr 0x5aa5)
-                (setq rx-pre 4)
-                (setq tx-base 7)
-                (setq thr-idx 5)
-                (setq brk-idx 6)
             })
 
             (looprange i 2 tx-base (setq tx-hdr-sum (+ tx-hdr-sum (bufget-u8 tx-frame i))))

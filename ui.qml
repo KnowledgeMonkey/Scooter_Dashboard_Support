@@ -137,7 +137,7 @@ Item {
     property bool statePending: false
     property double statePendingSince: 0
     readonly property var settingsMsgs: ["model", "general", "temps", "modes",
-        "secret", "apply", "gesture", "misc", "rear", "cruise", "alarm", "sound", "beeps", "ramp", "start", "taps", "entry", "flasher", "commutation", "identity"]
+        "secret", "apply", "gesture", "misc", "rear", "cruise", "alarm", "sound", "beeps", "normal", "ramp", "start", "taps", "entry", "flasher", "commutation", "identity"]
 
     // The low three bits hold the first tap. Keep the editable draft even
     // when the rider temporarily changes the sequence length in the form.
@@ -1020,6 +1020,7 @@ Item {
             drivePresses.currentIndex > 0 ? drivePresses.currentIndex - 1 : 4,
             comboFromBoxes(driveBrake, driveThrottle), boolAtom(driveLocked)])
         saveGroup("taps", [packTaps()])
+        saveGroup("normal", [boolAtom(normalCruise)])
         saveGroup("ramp", [Math.max(0, Math.min(10, readReal(legalRamp, 2)))])
         saveGroup("sound", [boolAtom(profileChangeBeep)])
         saveGroup("beeps", [boolAtom(powerOnBeep), boolAtom(powerOffBeep), boolAtom(lockBeep), boolAtom(unlockBeep), boolAtom(lockedButtonBeep), boolAtom(cruiseStartBeep), boolAtom(cruiseStopBeep), boolAtom(cruiseToggleBeep), boolAtom(hornBeep), boolAtom(findBeep), boolAtom(alarmBeep)])
@@ -1054,7 +1055,7 @@ Item {
     // misc first, exactly as send-settings orders it: it carries the mph switch, and
     // every speed after it is formatted for whichever unit it sets
     readonly property var cfgKeys: ["misc", "general", "temps", "modes", "secret",
-        "apply", "gesture", "rear", "cruise", "alarm", "sound", "beeps", "ramp", "start", "taps", "entry", "flasher", "commutation"]
+        "apply", "gesture", "rear", "cruise", "alarm", "sound", "beeps", "normal", "ramp", "start", "taps", "entry", "flasher", "commutation"]
 
     function cfgExport() {
         var out = ["vss-settings 1"]
@@ -1095,6 +1096,11 @@ Item {
             var line = found[cfgKeys[k]]
             if (line === undefined)
                 continue
+            if (cfgKeys[k] === "normal" && line.split(" ").length === 3) {
+                var oldNormal = line.split(" ")
+                if (found.ramp === undefined) found.ramp = "ramp " + oldNormal[1]
+                line = "normal " + oldNormal[2]
+            }
             if (cfgKeys[k] === "commutation" && line.split(" ").length === 2)
                 line += " 4 3 false"
             var known = cfgLines[cfgKeys[k]]
@@ -1151,6 +1157,8 @@ Item {
             setSpeed(secretStartSpeed, parts[1], 1)
         } else if (parts[0] === "taps") {
             loadTaps(Number(parts[1]))
+        } else if (parts[0] === "normal") {
+            normalCruise.checked = parseBoolToken(parts[1])
         } else if (parts[0] === "ramp") {
             setReal(legalRamp, parts[1], 2)
         } else if (parts[0] === "sound") {
@@ -3938,6 +3946,14 @@ Item {
                                     }
                                     Label { text: "Enables the use of Cruise Control. Can be quickly toggled on the dash."; opacity: 0.6; font.pointSize: root.titleSize * 0.85; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.topMargin: -6 }
 
+                                    Switch {
+                                        id: normalCruise
+                                        objectName: "normalCruise"
+                                        text: "Allow cruise in normal mode"
+                                        enabled: cruiseEnable.checked
+                                        checked: true
+                                        onToggled: root.markDirty()
+                                    }
                                     RowLayout {
                                         Layout.fillWidth: true
                                         enabled: cruiseEnable.checked

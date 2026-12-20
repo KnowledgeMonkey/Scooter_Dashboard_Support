@@ -384,9 +384,26 @@ def main():
     # Repository-local temporary files also work in restricted build environments.
     with tempfile.TemporaryDirectory(prefix='startup-', dir=root) as directory:
         for name, saved in [('empty', '()'), ('existing', '((0 . 420i32) (37 . 0) (7 . 5.0) (99 . 0))'),
-                            ('motor shortcut', '()')]:
+                            ('motor shortcut', '()'),
+                            ('upgrade', '((0 . 420i32) (37 . 0i32) (7 . 4.0) (85 . 1i32) (93 . 1i32) '
+                             '(111 . 2.5) (112 . 1.75) (113 . 0i32) (114 . 16961i32) (115 . 17475i32) '
+                             '(116 . 17989i32) (117 . 18503i32) (118 . 19017i32) (119 . 19762i32) '
+                             '(120 . 20045i32) (121 . 391i32) (122 . 276i32) (123 . 341i32) (124 . 0i32))'),
+                            ('v2 default', '((0 . 420i32) (37 . 0) (111 . 0.0))'),
+                            ('v2 cleared', '((0 . 420i32) (37 . 0) (111 . 1.0) (114 . 0) (115 . 0) (116 . 0) '
+                             '(117 . 0) (118 . 0) (119 . 0) (120 . 0))'),
+                            ('combined', '((0 . 420i32) (37 . 0) (111 . 1.0) (115 . 0.0) (118 . 1) (119 . 19762))')]:
             path = Path(directory) / f'{name}.lisp'
             suite = (root / "tools/test_drive_shortcut.lisp").read_text() if name == "motor shortcut" else None
+            if name == "upgrade":
+                suite = (root / "tools/test_v2_upgrade.lisp").read_text()
+            elif name.startswith("v2 "):
+                suite = """(select-layout) (resume-drive) (load-settings)
+(check (and v2-layout (= motor-slot 48) (= legal-ramp-seconds 0.0)
+            (= (setting-def 'legal-ramp-seconds) 0.0) normal-cruise-allow (= ids0 0)))"""
+            elif name == "combined":
+                suite = """(select-layout)
+(check (and (not v2-layout) (= motor-slot 119) (= (eeprom-read-i 119) 19762)))"""
             path.write_text(program(source, saved, suite))
             result = subprocess.run([str(runner), '-h', '100000', '-t', '10', str(path)],
                                     text=True, errors="replace", capture_output=True, timeout=20)

@@ -1,5 +1,5 @@
 # Drive diagnostics, experimental
-Based on release-1.1-legal-ramp at b3702ea. Single controller, both modes configured. The combined build includes ID settings in separate slots. Do not mix with the old standalone G30-ID builds. Slot 119 is the interrupted-switch marker and slot 118 is the shortcut flag. Both are serial words in the old standalone G30-ID builds. The shared version 420 does not prove that the layout matches. The guard checks for some incompatible values, not every possible combination. Never clear a marker or enable output manually to resolve a fault.
+Both modes must be configured on one controller. The combined layout uses slot 119 for motor recovery and 118 for the shortcut. Direct G30-ID V2 upgrades keep those serial words and use 48 and 47 instead. Slot 72 records the detected V2 layout before motor recovery. Both versions use 420. Never clear a marker or enable output manually to resolve a fault.
 
 81/DC and 82/FC report a verified motor configuration, not permission to move. The existing switch also changes direction inversion. Do not ride with intermittent output or communications. On a secured bench with the drive wheel clear and stationary, release both levers. A full second of valid neutral input is required. A failed idle check restarts that interval. Lock and kick-start still apply afterwards.
 
