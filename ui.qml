@@ -584,6 +584,73 @@ Item {
             stWattPeak = Math.abs(stWatts)
     }
 
+    readonly property string demoScore: "M1 440:200 554:200 659:300 0:100 880:400 659:200 740:200 554:400"
+    property bool musicActive: false
+    property bool musicWaiting: false
+    property var trackData: []
+    property int trackIndex: 0
+    property int noteLeft: 0
+    property real musicProgress: 0
+
+    function parseMusic(input) {
+        if (input.length > 80000) return []
+        var parts = input.trim().split(/\s+/)
+        var kind = parts.shift()
+        var duration = 0
+        for (var i = 0; i < parts.length; ++i) {
+            if (kind === "M1") {
+                if (!/^[0-9]{1,4}:[0-9]{1,5}$/.test(parts[i])) return []
+                var pair = parts[i].split(":")
+                var hz = Number(pair[0]), ms = Number(pair[1])
+                if ((hz !== 0 && hz < 100) || hz > 3000 || ms < 40) return []
+                duration += ms
+                parts[i] = [String(hz), ms]
+            } else if (kind === "P1" && /^[0-9a-f]{192}$/.test(parts[i])) {
+                var bytes = []
+                for (var j = 0; j < 192; j += 2) bytes.push(parseInt(parts[i].substr(j, 2), 16))
+                parts[i] = ["[" + bytes.join(" ") + "]", 40]
+                duration += 40
+            } else return []
+            if (duration > (kind === "M1" ? 60000 : 15000)) return []
+        }
+        return parts
+    }
+    function beginMusic() {
+        trackData = parseMusic(score.text)
+        if (!trackData.length) { musicStatus.text = "Invalid score or clip too long"; return }
+        trackIndex = noteLeft = musicProgress = 0
+        musicActive = musicWaiting = true
+        musicStatus.text = "Checking motor…"
+        musicTick.interval = 900
+        musicTick.restart()
+        sendCode("(music 'start)")
+    }
+    function endMusic(msg) {
+        musicTick.stop()
+        musicWaiting = musicActive = false
+        musicStatus.text = msg
+        sendCode("(music nil)")
+    }
+    function nextMusic() {
+        if (!musicActive) return
+        if (musicWaiting || saving || !settingsLoaded || !musicPage.visible || swipeView.currentIndex !== 6) {
+            endMusic("Stopped · Check FOC, connection and neutral inputs")
+            return
+        }
+        if (trackIndex >= trackData.length) { musicProgress = 1; endMusic("Finished"); return }
+        var item = trackData[trackIndex]
+        if (!noteLeft) noteLeft = item[1]
+        var step = Math.min(120, noteLeft)
+        musicProgress = trackIndex / trackData.length
+        musicStatus.text = "Playing · " + (trackIndex + 1) + " / " + trackData.length
+        noteLeft -= step
+        if (!noteLeft) trackIndex++
+        musicTick.interval = step
+        musicTick.restart()
+        sendCode("(music " + item[0] + ")")
+    }
+    Timer { id: musicTick; repeat: false; onTriggered: root.nextMusic() }
+
     function ctrlCode(str) {
         sendCode(str)
         sendCode("(send-state)")
@@ -1841,10 +1908,10 @@ Item {
                 color: root.cWell
 
                 Rectangle {
-                    width: secTrack.width / 5
+                    width: secTrack.width / 6
                     height: parent.height
                     radius: parent.radius
-                    x: (swipeView.currentIndex - 1) * secTrack.width / 5
+                    x: (swipeView.currentIndex - 1) * secTrack.width / 6
                     color: root.cEdge
                     Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 }
@@ -1852,12 +1919,16 @@ Item {
                 Row {
                     anchors.fill: parent
                     Repeater {
-                        model: ["General", "Modes", "Setup", "el sus", "ID"]
+                        model: ["General", "Modes", "Setup", "el sus", "ID", "Music"]
                         Item {
-                            width: secTrack.width / 5
+                            width: secTrack.width / 6
                             height: secTrack.height
                             Label {
                                 anchors.centerIn: parent
+                                width: parent.width - 3
+                                horizontalAlignment: Text.AlignHCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPointSize: 7
                                 text: modelData
                                 font.bold: true
                                 font.pointSize: root.titleSize * 0.95
@@ -4259,6 +4330,61 @@ Item {
                     }
                 }
             }
+            Page {
+                id: musicPage
+                onVisibleChanged: if (!visible && root.musicActive) root.endMusic("Stopped")
+                ScrollView {
+                    id: musicScroll
+                    anchors.fill: parent
+                    contentWidth: availableWidth
+                    contentHeight: musicColumn.implicitHeight
+                    clip: true
+                    ColumnLayout {
+                        id: musicColumn
+                        width: musicScroll.availableWidth
+                        spacing: 10
+                        Label { text: "Motor music"; font.bold: true; font.pointSize: root.titleSize * 1.4 }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "FOC only · Bench test with wheel clear. Keep both levers released. Stop before touching the wheel."
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "Play the demo or paste a score from tools/music.py. Use USB for MP3/WAV clips. Music is temporary."
+                        }
+                        TextArea {
+                            id: score
+                            objectName: "musicScore"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 110
+                            clip: true
+                            wrapMode: TextEdit.WrapAnywhere
+                            selectByMouse: true
+                            enabled: !root.musicActive
+                            text: root.demoScore
+                        }
+                        RowLayout {
+                            enabled: !root.musicActive
+                            Button { text: "Demo"; onClicked: score.text = root.demoScore }
+                            Button { text: "Paste"; onClicked: { score.selectAll(); score.paste() } }
+                            Button { text: "Clear"; onClicked: score.clear() }
+                        }
+                        ProgressBar { Layout.fillWidth: true; value: root.musicProgress }
+                        Label { id: musicStatus; text: "Ready"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        RowLayout {
+                            Button {
+                                text: "Play"
+                                Layout.fillWidth: true
+                                enabled: !root.musicActive && !root.saving && root.settingsLoaded
+                                onClicked: root.beginMusic()
+                            }
+                            Button { text: "Stop"; Layout.fillWidth: true; enabled: root.musicActive; onClicked: root.endMusic("Stopped") }
+                        }
+                    }
+                }
+            }
         }
 
         RowLayout {
@@ -4325,6 +4451,15 @@ Item {
         function onCustomAppDataReceived(data) {
             var message = data.toString().trim()
 
+            if (message === "music ready" && root.musicWaiting) {
+                root.musicWaiting = false
+                root.nextMusic()
+                return
+            }
+            if (message === "music stop" && root.musicActive) {
+                root.endMusic("Playback interrupted")
+                return
+            }
             if (message.startsWith("state ")) {
                 root.statePending = false
                 applyStateLine(message)

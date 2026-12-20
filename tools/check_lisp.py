@@ -48,7 +48,7 @@ conf-get-limits conf-measure-res
 eeprom-store-f eeprom-read-f eeprom-store-i eeprom-read-i
 app-adc-detach app-adc-override app-adc-range-ok app-disable-output
 app-is-output-disabled app-pas-get-rpm app-ppm-detach app-ppm-override
-foc-play-tone foc-play-stop foc-beep foc-openloop foc-set-openloop-phase
+foc-play-tone foc-play-samples foc-play-stop foc-beep foc-openloop foc-set-openloop-phase
 event-enable event-register-handler
 sysinfo import load-native-lib unload-native-lib
 rcode-run rcode-run-noret start-code-server

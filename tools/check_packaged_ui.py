@@ -61,6 +61,11 @@ Item {
                     active = next
                 }
                 if (!speedVisible) throw new Error("Speed dial did not appear")
+                if (dashboard.parseMusic(dashboard.demoScore).length !== 8 ||
+                    dashboard.parseMusic("M1 440:100 (bad)").length ||
+                    dashboard.parseMusic("M1 440:60001").length ||
+                    dashboard.parseMusic("P1 " + "ff".repeat(96))[0][0].indexOf("[255 ") !== 0)
+                    throw new Error("Music parser failed")
                 const previous = "vss-settings 1\\ngeneral true true false false 5 false 0"
                 dashboard.cfgImport(previous)
                 if (dashboard.cfgLines.start !== "start 5")

@@ -46,7 +46,7 @@
     (4 rx-pre speedmode calib-slots)
     (-1 flash-step tap-key gyro-src)
     (1 min-speed secret-start-speed rx-o)
-    (false ramp-ready lamp-sent)
+    (false music-time music-data ramp-ready lamp-sent)
     (true entry-click-ok entry-hold-ok lever-armed cruise-blocked)
     (0 last-alarm-code drive-tick drive-notice drive-notice-time slip-time
         rx-sub tx-hdr-sum press-time presses alarm alarm-time feedback
@@ -334,7 +334,7 @@
 )
 
 (defun valid-model (m) ; an empty slot answers 'unset
-    (and (not (eq m 'unset)) (not (eq m nil)) (>= m 0) (<= m 3))
+    (and (not-eq m 'unset) (not-eq m nil) (>= m 0) (<= m 3))
 )
 
 (defun restore-defaults ()
@@ -440,7 +440,7 @@
             (if (and d2 (not software-adc2)) (app-adc-override 1 0))
             ; the calibration sequencer only runs on dashboard lever frames, so a
             ; run left open when both channels are switched off would never finish
-            (if (and (not software-adc) (not software-adc2) (not (eq calib-stage 'idle))) {
+            (if (and (not software-adc) (not software-adc2) (not-eq calib-stage 'idle)) {
                 (setq calib-stage 'idle)
                 (send-data "calib-aborted")
             })
@@ -457,7 +457,7 @@
 (defun apply-dash-power ()
     (let ((pin (if (= power-pin 1) 'pin-adc1 'pin-adc2)))
         (if (> power-pin 0)
-            (if (not (eq dash-power-held pin)) {
+            (if (not-eq dash-power-held pin) {
                 (if dash-power-held (gpio-configure dash-power-held 'pin-mode-analog))
                 (gpio-write pin (if off 0 1))
                 (gpio-configure pin 'pin-mode-out)
@@ -540,7 +540,7 @@
 ; Remote controls for the UI Control tab. They reuse the gesture actions so
 ; all side effects stay identical; lock only reacts at standstill.
 (defun ctrl-lock (on)
-    (if (and (not (eq on lock)) (<= (abs (get-speed)) 1.0))
+    (if (and (not-eq on lock) (<= (abs (get-speed)) 1.0))
         (toggle-lock)
     )
 )
@@ -557,7 +557,7 @@
 )
 
 (defun ctrl-secret (on)
-    (if (and secret-enabled (not (eq on unlock)))
+    (if (and secret-enabled (not-eq on unlock))
         (toggle-secret)
     )
 )
@@ -921,7 +921,7 @@
 
         ; A low voltage must actually decode as a released throttle before arming.
         (if (not ramp-ready) {
-            (if (or (> throttle (+ start (* adc-touch (- end start)))) off lock (not (eq calib-stage 'idle)))
+            (if (or (> throttle (+ start (* adc-touch (- end start)))) off lock (not-eq calib-stage 'idle))
                 (setq ramp-rest-since nil)
                 (if (eq ramp-rest-since nil)
                     (setq ramp-rest-since (systime))
@@ -931,7 +931,7 @@
             (return throttle)
         })
         (if (<= throttle start) { (setq ramp-level 0.0) (return throttle) })
-        (if (or off lock (not (eq calib-stage 'idle)) (not (start-speed-reached cur-speed-kmh))
+        (if (or off lock (not-eq calib-stage 'idle) (not (start-speed-reached cur-speed-kmh))
                 (> (get-adc-decoded 1) adc-touch)
                 (and software-adc2 brake-start-known (> brake (conf-get 'adc-v2-start))))
             { (setq ramp-level 0.0) (return start) })
@@ -1022,7 +1022,7 @@
         ; release sequencer. The safety abort only applies during prep/measure
         ; (invalidates in-progress data); during release the result is already
         ; sent, so we just let the grace window run out unconditionally.
-        (if (and (not (eq calib-stage 'idle)) (not (eq calib-stage 'release)) (not (calib-can-start)))
+        (if (and (not-eq calib-stage 'idle) (not-eq calib-stage 'release) (not (calib-can-start)))
             {
                 (setq calib-stage 'idle)
                 (send-data "calib-aborted")
@@ -1233,7 +1233,7 @@
             (if (= power-pin 1) (app-adc-override 0 0))
             (if (= power-pin 2) (app-adc-override 1 0))
         })
-        (if (not (eq drive-hold 'blocked)) (handle-lock (abs current-speed)))
+        (if (not-eq drive-hold 'blocked) (handle-lock (abs current-speed)))
             }
 )
 
@@ -1584,7 +1584,7 @@
 (defun app-todo+ (bit) (atomic (setq app-todo (bitwise-or app-todo bit))))
 
 (defun app-change (key value bit)
-    (if (not (eq value (eval key))) { (set key value) (app-todo+ bit) }))
+    (if (not-eq value (eval key)) { (set key value) (app-todo+ bit) }))
 
 (defun app-write (reg val) {
     (var on (!= val 0))
@@ -1617,10 +1617,9 @@
                     (match (to-i (bitwise-and td 160))
                         (32 (ctrl-lock true)) (128 (ctrl-lock false)) (_ nil)))
                 (if (= (bitwise-and td 16) 16) (apply-mode))
-                (if (= (bitwise-and td 1) 1) (write-setting 'cruise-enabled cruise-enabled))
-                (if (= (bitwise-and td 2) 2) (write-setting 'auto-taillight auto-taillight))
-                (if (= (bitwise-and td 4) 4) (write-setting 'alarm-tone alarm-tone))
-                (if (= (bitwise-and td 8) 8) (write-setting 'app-pin app-pin))
+                (loopforeach pair '((1 . cruise-enabled) (2 . auto-taillight) (4 . alarm-tone) (8 . app-pin))
+                    (if (!= (bitwise-and td (car pair)) 0)
+                        (write-setting (cdr pair) (eval (cdr pair)))))
             }
         )
     )
@@ -1635,7 +1634,7 @@
         (0xb0 (get-fault))
         (0xb1 (if (> alarm 0) 9 0))
         (0xb2 (app-bool-word))
-        (0xb3 (+ (bitwise-and (rnd cur-batt) 0xFF) (shl (bitwise-and (rnd cur-batt) 0xFF) 8)))
+        (0xb3 (* 257 (bitwise-and (rnd cur-batt) 0xFF)))
         (0xb4 (rnd cur-batt))
         (0xb5 (app-speed-01))
         (0xb6 (app-speed-01))
@@ -1645,8 +1644,7 @@
         (0xba (to-i (secs-since app-boot-time)))
         (0xbb (app-fet-01))
         (0xbe last-alarm-code) ; the alarm that just cleared
-        (0xbc (+ (bitwise-and (rnd cur-maxkmh) 0xFF) ; low: current limit, high: full speed
-                         (shl (bitwise-and (rnd cur-maxkmh) 0xFF) 8)))
+        (0xbc (* 257 (bitwise-and (rnd cur-maxkmh) 0xFF)))
         (0xbd (app-clamp16 (* cur-vin cur-amps))) ; W
         (0xbf (app-range-10m))
         (_ (if (and (>= reg 0xda) (<= reg 0xdf)) (app-word app-cpuid (- reg 0xda)) 0)) ; NB_CPUID_A-F
@@ -1890,7 +1888,7 @@
         (trap ; a parse error must not kill the reader thread
             (loopwhile t
                 (let ((len (read-frame)))
-                    (if (not (eq len nil))
+                    (if (not-eq len nil)
                         (let ((cmd (bufget-u8 uart-buf (+ 1 rx-o)))
                               (dev (bufget-u8 uart-buf rx-o)))
                             (cond
@@ -2064,6 +2062,27 @@
          (or (not software-adc) (<= thr-corr-v (conf-get 'adc-v1-start)))
          (= (get-adc-decoded 0) 0) (= (get-adc-decoded 1) 0)))
 
+; Only an explicit start arms playback. Keep the sample buffer rooted until firmware stops.
+(defun music-ok ()
+    (and (not (or lock drive-hold last-button-state)) (< (secs-since last-rx) 0.3)
+         (= (conf-get 'motor-type) 2) (drive-idle)))
+(defun music-stop ()
+    (if music-time { (foc-play-stop) (setq music-time nil) (send-data "music stop") }))
+(defun music (v)
+    (if (and v (or music-time (eq v 'start)) (music-ok)) {
+        (setq music-time (systime))
+        (cond
+            ((eq v 'start) (send-data "music ready"))
+            ((eq (type-of v) 'type-array) {
+                (foc-play-stop)
+                (setq music-data v)
+                (foc-play-samples music-data 2400 0.5)
+            })
+            ((= v 0) (foc-play-stop))
+            ((and (>= v 100) (<= v 3000)) (foc-play-tone 0 v 0.5))
+            (t (music-stop)))
+    } (music-stop)))
+
 (defun drive-pair (mode dir)
     (and (= (conf-get 'motor-type) mode) (= (conf-get 'm-invert-direction) dir)))
 
@@ -2124,7 +2143,7 @@
     ; The dash renderer expires the notice. Failed sensor reads restart the neutral interval.
     (cond
         ((eq drive-hold 'release)
-            (if (or (not bldc-shortcut) (not (eq lock drive-locked)) (not (drive-stopped))
+            (if (or (not bldc-shortcut) (not-eq lock drive-locked) (not (drive-stopped))
                     (< (gesture-levers true) 0) (> (secs-since drive-tick) 2))
                 (wait-drive 'neutral)
                 (switch-drive)))
@@ -2303,42 +2322,12 @@
         )
 
         ; alarm sound handling
-        (cond
-            ((= alarm 2) ; first tone
-                {
-                    (if alarm-tone
-                        (play-tone 0 4000 alarm-voltage)
-                    )
-                    (if alarm-beep (setq feedback 1))
-                }
-            )
-            ((= alarm 3) ; second tone
-                {
-                    (if alarm-tone
-                        (play-tone 2 7000 alarm-voltage)
-                    )
-                    (if alarm-beep (setq feedback 1))
-                }
-            )
-            ((= alarm 6) ; third tone
-                {
-                    (if alarm-tone
-                        (play-tone 1 2000 alarm-voltage)
-                    )
-                    (if alarm-beep (setq feedback 1))
-                }
-
-            )
-            ((= alarm 8) ; repeat alarm sound
-                {
-                    (if alarm-tone
-                        (stop-tone)
-                    )
-                    (if alarm-beep (setq feedback 1))
-                    (setq alarm 1) ; reset alarm to 1
-                }
-            )
-        )
+        (let ((tone (assoc '((2 0 4000) (3 2 7000) (6 1 2000)) alarm)))
+            (if (or tone (= alarm 8)) {
+                (if alarm-tone (if tone (play-tone (first tone) (second tone) alarm-voltage) (stop-tone)))
+                (if alarm-beep (setq feedback 1))
+                (if (= alarm 8) (setq alarm 1))
+            }))
 
         ; count up alarm state
         (if (> alarm 0)
@@ -2476,6 +2465,8 @@
             {
                 (var button-state (read-button-pin)) ; paces the loop with its own sleeps
 
+                (if (and music-time (not (eq (trap (and (not button-state)
+                    (< (secs-since music-time) 0.3) (music-ok))) '(exit-ok t)))) (music-stop))
                 (sample-button button-state)
 
                 ; A transient error here (BMS/CAN/gyro) must not permanently kill
@@ -2487,7 +2478,7 @@
                     (setq lev-thr (get-adc-decoded 0))
                     (setq lev-brk (get-adc-decoded 1))
                     (if flash-enabled
-                        (trap (flash-sample (if (or off lock button-state drive-hold (not (eq calib-stage 'idle))
+                        (trap (flash-sample (if (or off lock button-state drive-hold (not-eq calib-stage 'idle)
                                               (= (bitwise-and profile-taps 63) 9))
                                           -1 (gesture-levers true)))))
                     (if (> profile-taps 0) (trap (read-profile-taps button-state)))
