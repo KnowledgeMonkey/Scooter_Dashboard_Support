@@ -388,16 +388,6 @@ The MOSFET's tab is the Drain and sits at battery voltage - treat it as live.
 
 https://github.com/Koxx3/SmartESC_STM32_v2 (VESC firmware for Xiaomi ESCs)
 
-## 🧪 Test builds · 1.8-pre.1
+## Test builds
 
-[View the pre-release](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.8-pre.1) · [Stable release 1.7](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.7)
-
-> [!WARNING]
-> **Choose one package per controller.** These builds store different settings in the same EEPROM slots. Slot 119 holds motor switch recovery data in Drive Diagnostics and part of the serial number in G30-ID. Do not switch between them on the same controller. Back up your settings before testing.
-
-| Download | What to test |
-| --- | --- |
-| [Drive-Diagnostics.vescpkg](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/download/1.8-pre.1/Drive-Diagnostics.vescpkg) | In **FOC / BLDC**, select **Check drive status** after a switch. Codes 81 and 82 confirm the motor configuration change. Check the output status separately. [Diagnostic guide](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/blob/53fee34149431659dbe2de9ac04a009b0b91557d/DRIVE-DIAGNOSTICS.md) |
-| [G30-ID-v2.vescpkg](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/download/1.8-pre.1/G30-ID-v2.vescpkg) | On G30D and G30LD, use the **ID** tab to configure the serial number and version fields reported to apps. The installed firmware stays unchanged. This build has no FOC/BLDC shortcut. [Source](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/tree/af8459b47b82cc0df3c0a5db204093b83d8c0e64) |
-
-Both builds passed automated checks. Hardware testing is pending. Use a secured test bench. SHU connectivity and the intermittent Bluetooth firmware read error remain unverified.
+[Release 1.7](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.7) is an earlier build with reported issues. The previous split preview uses conflicting EEPROM layouts. Do not switch between its two packages.
