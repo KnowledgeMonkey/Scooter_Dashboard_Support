@@ -17,3 +17,6 @@ Firmware reference for 7.00
 https://github.com/vedderb/bldc/blob/release_7_00/applications/app_adc.c#L334-L342
 https://github.com/vedderb/bldc/blob/release_7_00/motor/mc_interface.c#L366-L399
 https://github.com/vedderb/bldc/blob/release_7_00/conf_general.c#L290-L326
+
+When hold is neutral the new UI requests a second, read-only sample. This is a separate instant. BLDC tracks back-EMF while off, so duty is worth checking before assuming the lock or the key sequence caused the delay. The existing absolute duty limit remains 0.01. A good snapshot does not prove that the entire preceding second passed.
+https://github.com/vedderb/bldc/blob/release_7_00/motor/mcpwm.c#L1362-L1433

@@ -42,15 +42,37 @@ Item {
     readonly property color cWarnInk:  darkUi ? "#ff8a80" : "#a3201a"
     readonly property color cWarnTint: darkUi ? "#8e3b3b" : "#e8a9a5"
 
+    Timer { id: idleTimeout; interval: 3000; onTriggered: idleReport.text = "No neutral sample received." }
+
+    function formatIdle(line) {
+        var a = line.replace(/[()]/g, "").trim().split(/\s+/)
+        if (a.length !== 8) return "Incomplete neutral sample"
+        for (var i = 0; i < 7; i++)
+            if (!isFinite(Number(a[i]))) return "Invalid neutral sample"
+        var high = []
+        if (Math.abs(+a[0]) > 2) high.push("RPM")
+        if (Math.abs(+a[1]) > 0.5) high.push("current")
+        if (Math.abs(+a[2]) > 0.01) high.push("duty")
+        if (["t", "true", "1"].indexOf(a[7]) >= 0 && +a[3] > +a[4]) high.push("throttle voltage")
+        if (+a[5] !== 0) high.push("ADC1")
+        if (+a[6] !== 0) high.push("ADC2")
+        return (high.length ? "Outside neutral: " + high.join(", ") : "Sample within limits. Check hold again after 1 s.") +
+            "\n" + a[0] + " eRPM  |  " + a[1] + " A  |  Duty " + (+a[2] * 100).toFixed(3) + "%" +
+            "\nThrottle " + a[3] + " V  |  Start " + a[4] + " V  |  ADC " + a[5] + " / " + a[6]
+    }
+
     function showDriveMessage(message) {
+        idleTimeout.stop()
         if (message === "drive BLDC" || message === "drive FOC") {
             driveReportTimeout.stop()
+            idleReport.text = ""
             driveReport.text = "Motor configuration changed. Keep still and release both levers."
             driveCode.text = message === "drive BLDC" ? "DC" : "FC"
             driveNoticeTimer.restart()
         } else {
             driveNoticeTimer.stop()
             driveReportTimeout.stop()
+            idleReport.text = ""
             driveReport.text = message.slice(6)
             VescIf.emitStatusMessage(message.slice(6), message.indexOf("Neutral confirmed") >= 0)
         }
@@ -2980,7 +3002,9 @@ Item {
                                         enabled: !root.saving && !root.isSlave
                                         onClicked: {
                                             driveReport.text = "Waiting for controller..."
+                                            idleTimeout.stop()
                                             driveReportTimeout.restart()
+                                            idleReport.text = ""
                                             root.sendCode("(send-data (str-merge \"gate \" (to-str (list drive-hold off lock (start-speed-reached cur-speed-kmh) (app-is-output-disabled) (get-fault) (app-adc-range-ok) (gesture-levers true) img-ok))))")
                                         }
                                     }
@@ -2992,6 +3016,12 @@ Item {
                                         text: "81 / 82 confirms motor settings. Keep the wheel stopped and both levers released until neutral is confirmed."
                                     }
 
+                                    Label {
+                                        id: idleReport
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        visible: text.length > 0
+                                    }
                                     RowLayout {
                                         Layout.fillWidth: true
                                         spacing: 6
@@ -4236,6 +4266,14 @@ Item {
                     "\nFault " + gate[5] + "  |  ADC " + (yes(gate[6]) ? "in range" : "out of range") +
                     "  |  Levers " + ({"-1":"stale","0":"released","1":"brake","2":"throttle","3":"both"}[gate[7]] || gate[7]) +
                     "  |  Image " + (yes(gate[8]) ? "saved" : "failed")
+                if (gate[0] === "neutral") {
+                    idleReport.text = "Reading neutral inputs..."
+                    idleTimeout.restart()
+                    root.sendCode("(send-data (str-merge \"idle-sample \" (to-str (list (get-rpm) (get-current) (get-duty) thr-corr-v (conf-get 'adc-v1-start) (get-adc-decoded 0) (get-adc-decoded 1) software-adc))))")
+                }
+            } else if (message.startsWith("idle-sample ") && idleTimeout.running) {
+                idleTimeout.stop()
+                idleReport.text = root.formatIdle(message.slice(12))
             } else if (message.startsWith("drive ")) {
                 root.showDriveMessage(message)
             } else if (settingsMsgs.indexOf(message.split(" ")[0]) >= 0) {

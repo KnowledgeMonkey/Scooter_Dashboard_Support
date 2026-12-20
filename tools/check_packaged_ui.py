@@ -103,6 +103,10 @@ Item {
                 dashboard.applySettingsLine("commutation false 4 3 false")
                 if (presses.currentText !== "Off") throw new Error("Motor binding disable")
                 probe = findField(dashboard, "driveCode")
+                if (dashboard.formatIdle("(2 0.5 -0.01 0.8 1 0 0 t)").indexOf("Sample within") !== 0 ||
+                    dashboard.formatIdle("(0 0 -0.012 1.01 1 0 0 t)").indexOf("duty, throttle voltage") < 0 ||
+                    dashboard.formatIdle("(0 0 0 1.01 1 0 0 nil)").indexOf("Sample within") !== 0)
+                    throw new Error("Neutral diagnostics")
                 dashboard.showDriveMessage("drive BLDC")
                 if (!probe.visible || probe.text !== "DC" || probe.color.r <= probe.color.g)
                     throw new Error("Red BLDC indicator")
