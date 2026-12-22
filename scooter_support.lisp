@@ -268,7 +268,7 @@
     (var mark (eeprom-read-i 119))
     (setq v2-layout (= (or (eeprom-read-i 72) 0) 7202))
     (if (and (not v2-layout) (eq (eeprom-read-i 0) settings-version)
-             (!= (shr (or (eeprom-read-i 112) 0) 8) 0xD5) ; pre.7 combined display settings
+             (!= (shr (to-i32 (or (eeprom-read-i 112) 0)) 8) 0xD5) ; pre.7 combined display settings
              (eeprom-read-f 111)
              (or (and (not word) (not mark))
                  (and word (>= word 0x3030) (<= word 0x5a5a) (> (or (eeprom-read-i 118) 0) 1))
