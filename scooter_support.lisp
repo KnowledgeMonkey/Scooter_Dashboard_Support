@@ -647,11 +647,10 @@
 
 ; configured max speed of the active mode in km/h - the speed bar scales to it
 (defun send-state-maxkmh ()
-    (* 3.6 (if unlock
-        (cond ((= speedmode 1) secret-drive-speed) ((= speedmode 2) secret-eco-speed) (t secret-sport-speed))
-        (cond ((= speedmode 1) drive-speed) ((= speedmode 2) eco-speed) (t sport-speed))
-    ))
-)
+    (* 3.6 (match (to-i speedmode)
+        (1 (if unlock secret-drive-speed drive-speed))
+        (2 (if unlock secret-eco-speed eco-speed))
+        (_ (if unlock secret-sport-speed sport-speed)))))
 
 ; setup-* values are the combined figures across all CAN VESCs, computed in
 ; firmware - no need to sum the units by hand
@@ -1685,8 +1684,9 @@
             (0x67 (if (= model 1) app-ver id-bms))
             (0x68 (if (= model 1) app-ver id-ble))
             (0x72 (if (= speedmode 2) 1 0)) ; limiter flag, not a limit
-            (0x73 (app-clamp16 (* cur-maxkmh 10)))
-            (0x74 (app-clamp16 (* cur-maxkmh 10)))
+            ; Report profile limits in tenths of km/h, independent of selected mode.
+            (0x73 (app-clamp16 (* 36 (if unlock secret-sport-speed sport-speed))))
+            (0x74 (app-clamp16 (* 36 (if unlock secret-eco-speed eco-speed))))
             (0x7a (if light 1 0))
             (0x90 (if light 1 0))
             (0x91 (if alarm-tone 1 0))
@@ -1796,19 +1796,18 @@
 (defun app-frame (dev src cmd reg len)
     (let ((xm (= model 1)))
         (let ((p (if xm 3 4)) (n (if xm (- len 2) len)))
-            {
-            ; Temporary console diagnostics, no payloads or identifiers.
-            (if app-trace (print (list dev cmd reg (if (and (= cmd 1) (> n 0)) (bufget-u8 uart-buf p) n))))
             (if (= cmd 0x01)
                 ; a read carries the wanted byte count as its only payload byte;
                 ; some requests omit it entirely, and then one register is meant
                 (let ((want (if (> n 0) (bufget-u8 uart-buf p) 2)))
                     {
+                        (if app-trace (print (list dev cmd reg want)))
                         (if (and (not xm) (= reg 0xb0) (= want 52)) (setq b0-wanted true))
                         (app-hold dev reg want src)
                     }
                 )
                 {
+                    (if app-trace (print (list dev cmd reg n)))
                     (if (and (> n 0) (!= dev 0x22))
                         (app-write reg (if (> n 1) ; one byte for a control, two for a value
                             (+ (bufget-u8 uart-buf p) (shl (bufget-u8 uart-buf (+ p 1)) 8))
@@ -1817,7 +1816,7 @@
                     )
                     (if (not xm) (nb-ack dev src reg))
                 }
-            )}
+            )
         )
     )
 )
@@ -2063,7 +2062,6 @@
          (= (get-adc-decoded 0) 0) (= (get-adc-decoded 1) 0)))
 
 ; Only an explicit start arms playback. Keep the sample buffer rooted until firmware stops.
-(defun drive-idle () (idle-inputs nil))
 (defun music-ok ()
     (and (not (or lock drive-hold last-button-state (can-devs))) (< (secs-since last-rx) 0.3)
          (= (conf-get 'motor-type) 2) (idle-inputs music-time)))
@@ -2091,7 +2089,7 @@
     (and (= (conf-get 'motor-type) mode) (= (conf-get 'm-invert-direction) dir)))
 
 (defun write-drive (mode dir)
-    (eq (trap (and (app-is-output-disabled) (drive-idle)
+    (eq (trap (and (app-is-output-disabled) (idle-inputs nil)
                    (conf-set 'm-invert-direction dir) (conf-set 'motor-type mode)
                    (drive-pair mode dir))) '(exit-ok t)))
 
@@ -2120,7 +2118,7 @@
 
 (defun switch-drive ()
     (if (and (not music-time) bldc-shortcut (eq lock drive-locked) (or (not drive-hold) (eq drive-hold 'release))
-             (not (can-list-devs)) (drive-idle))
+             (not (can-list-devs)) (idle-inputs nil))
         (let ((mode (conf-get 'motor-type)) (dir (conf-get 'm-invert-direction)))
             (if (and (member mode '(0 2)) (member dir '(0 1))) {
                 (guard-drive)
@@ -2152,7 +2150,7 @@
                 (wait-drive 'neutral)
                 (switch-drive)))
         ((eq drive-hold 'neutral)
-            (if (eq (trap (drive-idle)) '(exit-ok t))
+            (if (eq (trap (idle-inputs nil)) '(exit-ok t))
                 (if (>= (secs-since drive-tick) 1.0)
                     { (setq drive-hold nil) (send-data "drive Neutral confirmed; check lock and kick-start") })
                 (setq drive-tick (systime)))))

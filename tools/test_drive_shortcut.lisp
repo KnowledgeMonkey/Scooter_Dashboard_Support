@@ -85,7 +85,7 @@
 (expect (and music-time (= sounding 440)) 'music-note)
 (setq rpm 15) (setq amps 0.8) (setq duty 0.02)
 (music-watch nil) (music 660)
-(expect (and music-time (= sounding 660) (not (drive-idle))) 'audio-ripple)
+(expect (and music-time (= sounding 660) (not (idle-inputs nil))) 'audio-ripple)
 (setq wheel 0.4) (music-watch nil)
 (expect (not (or music-time sounding)) 'rolling)
 (setq wheel 0) (setq rpm 0) (setq amps 0) (setq duty 0)

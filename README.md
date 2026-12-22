@@ -394,7 +394,7 @@ The MOSFET's tab is the Drain and sits at battery voltage - treat it as live.
 
 https://github.com/Koxx3/SmartESC_STM32_v2 (VESC firmware for Xiaomi ESCs)
 
-## 1.8-pre.4 · Motor music preview
+## 1.8-pre.5 · Parked music and SHU diagnostics
 
 Install directly over standalone G30-ID V2 or the combined 1.8-pre.2 on the same controller. Back up profiles first and record ID values separately. Keep the current model and skip reset. V2 keeps its original slots. Verify profiles and ID after a reboot. V1, mixed or damaged layouts are unverified. Never clear a recovery marker manually.
 
@@ -413,3 +413,11 @@ For local import install Python with Tk, run `py -m pip install mido` for MIDI a
 - MIDI takes the highest active note, ignores drums on channel 10 and rounds timing to 40 ms for up to 60 seconds.
 - MP3/WAV takes the first 15 seconds at 2.4 kHz, mono, signed 8-bit. Use USB. Timing depends on transport and UI load. Expect gaps and limited fidelity.
 - Playback checks neutral input, FOC and wheel speed. The controller checks for missing playback frames after 300 ms. It requires a fresh Play after interruption. Timing and actual sound have not been verified on hardware.
+
+### SHU diagnostics
+
+Start music with the motor idle. Audio no longer has to meet the motor-switch current, duty and RPM thresholds after starting. Measured speed above 0.1 km/h, input, fault and timeout checks still stop playback.
+
+Ninebot reads 0x73 and 0x74 return the active profile's Sport and Eco settings in tenths of km/h. These are read-only reports. Verify field mapping on the connected G30. The demo screen does not identify registers. The package does not change the Bluetooth advertising name or security state.
+
+For a short diagnostic session while parked, enter `(setq app-trace t)` in the VESC Lisp console. Open Tools once, then try renaming separately. Stop logging with `(setq app-trace nil)`. Only share four-number rows (destination, command, register, requested or written byte count). No write data is logged. Only requests routed to this bridge appear.

@@ -44,4 +44,11 @@
 (select-layout) (load-settings)
 (expect (and v2-layout (= (eeprom-read-i 119) 0) (= id-drv 0) (= id-ble 1)
              bldc-shortcut (= (eeprom-read-i 48) 0)) 'edit-id)
+(setq sport-speed (/ 22.0 3.6)) (setq eco-speed (/ 15.0 3.6))
+(setq drive-speed (/ 20.0 3.6)) (setq unlock nil)
+(loopforeach mode '(1 2 4) {
+    (setq speedmode mode)
+    (expect (and (= (nb-word 0x73) 220) (= (nb-word 0x74) 150)
+                 (= (rnd (send-state-maxkmh)) (match mode (1 20) (2 15) (_ 22)))) 'mode-limits)
+})
 (check t)
