@@ -2,18 +2,18 @@
 
 Use a Xiaomi or Ninebot dashboard with a VESC controller. The package connects the dashboard over UART and adds a live control panel, ride profiles, button gestures and diagnostics to VESC Tool.
 
-**[Download 1.8-pre.6 · one VESC package](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/download/1.8-pre.6/Scooter-Dashboard-1.8-pre.6.vescpkg)** · [Release notes](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.8-pre.6) · [Matching source](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/tree/1.8-pre.6) · [Automated checks](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/actions/runs/51077842295)
+**[Download 1.8-pre.7 · one VESC package](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/download/1.8-pre.7/Scooter-Dashboard-1.8-pre.7.vescpkg)** · [Release notes](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.8-pre.7) · [Matching source](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/tree/1.8-pre.7) · [Automated checks](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/actions/runs/51090589347)
 
 > [!IMPORTANT]
-> This guide covers the experimental **1.8-pre.6** build. The default branch has different code. Use the linked package to get the features shown here. Version 1.7 has reported issues. Flash timing and SHU field mapping still need hardware testing. Investigate any intermittent braking before riding.
+> This guide covers the experimental **1.8-pre.7** build. The default branch has different code. Use the linked package to get the features shown here. Version 1.7 has reported issues. Flash timing and SHU field mapping still need hardware testing. Investigate any intermittent braking before riding.
 
-[Install](#installation) · [Upgrade](#upgrading) · [App UI](#app-ui) · [Music](#music) · [SHU](#shu-diagnostics) · [Troubleshooting](#troubleshooting)
+[Install](#installation) · [Upgrade](#upgrading) · [App UI](#app-ui) · [Dash](#original-g30-display) · [Music](#music) · [SHU](#shu-diagnostics) · [Troubleshooting](#troubleshooting)
 
 <table>
-<tr><td align="center"><b>Control</b><br><img src="screenshots/pre5/control.png" width="285" alt="Live speed, power and battery"></td><td align="center"><b>Gestures</b><br><img src="screenshots/pre6/gestures.png" width="285" alt="Headlight flash and motor switch"></td><td align="center"><b>Music</b><br><img src="screenshots/pre5/music.png" width="285" alt="Demo score and playback controls"></td></tr>
+<tr><td align="center"><b>Control</b><br><img src="screenshots/pre7/control.png" width="285" alt="Live speed, power and battery"></td><td align="center"><b>Gestures</b><br><img src="screenshots/pre7/gestures.png" width="285" alt="Headlight flash and motor switch"></td><td align="center"><b>Music</b><br><img src="screenshots/pre7/music.png" width="285" alt="Demo score and playback controls"></td></tr>
 </table>
 
-*The eight screenshots in this guide come from the packaged QML rendered in Qt with simulated controller data. Values illustrate the interface. They are not factory specifications or recommended motor settings.*
+*The nine screenshots in this guide come from the packaged QML rendered in Qt with simulated controller data. Values illustrate the interface. They are not factory specifications or recommended motor settings.*
 
 ## Installation
 
@@ -27,7 +27,7 @@ The package targets **VESC firmware 7.00**. Supported dashboard families are Nin
 
 ## Upgrading
 
-For a direct upgrade from **standalone G30-ID V2** or **1.8-pre.2 through pre.5** on the same controller, install over the existing package. Keep the current model and skip Reset. V2 keeps its original EEPROM locations. Mixed layouts, V1 and damaged storage remain unverified.
+For a direct upgrade from **standalone G30-ID V2** or **1.8-pre.2 through pre.6** on the same controller, install over the existing package. Keep the current model and skip Reset. V2 keeps its original EEPROM locations. Mixed layouts, V1 and damaged storage remain unverified.
 
 - **Before installation** use Setup → Export and keep a copy of the text. Record ID fields separately. The backup excludes the model and identity.
 - **After restarting** verify ID, start speed, profiles and gestures. To restore a profile, use Import, review the fields and press Save. Reset returns the controller to Slave.
@@ -37,8 +37,8 @@ For a direct upgrade from **standalone G30-ID V2** or **1.8-pre.2 through pre.5*
 Open the gear on the live dashboard. The back arrow returns to Control. Use **Save** for edited settings. Control buttons act immediately.
 
 <table>
-<tr><td align="center"><b>General</b><br><img src="screenshots/pre5/general.png" width="285" alt="Startup and lighting settings"></td><td align="center"><b>Modes</b><br><img src="screenshots/pre5/modes.png" width="285" alt="Eco, Drive and Sport profiles"></td><td align="center"><b>Setup</b><br><img src="screenshots/pre5/setup.png" width="285" alt="Dashboard model and input calibration"></td></tr>
-<tr><td align="center"><b>el sus</b><br><img src="screenshots/pre5/advanced.png" width="285" alt="Sound and alarm preferences"></td><td align="center"><b>ID</b><br><img src="screenshots/pre5/id.png" width="285" alt="Empty serial and example versions"></td></tr>
+<tr><td align="center"><b>General</b><br><img src="screenshots/pre7/general.png" width="285" alt="Startup and lighting settings"></td><td align="center"><b>Modes</b><br><img src="screenshots/pre7/modes.png" width="285" alt="Eco, Drive and Sport profiles"></td><td align="center"><b>Setup</b><br><img src="screenshots/pre7/setup.png" width="285" alt="Dashboard model and input calibration"></td></tr>
+<tr><td align="center"><b>el sus</b><br><img src="screenshots/pre7/advanced.png" width="285" alt="Sound and alarm preferences"></td><td align="center"><b>ID</b><br><img src="screenshots/pre7/id.png" width="285" alt="Empty serial and example versions"></td><td align="center"><b>Dash</b><br><img src="screenshots/pre7/dashboard.png" width="285" alt="G30 frame preview, startup beeps and cycling options"></td></tr>
 </table>
 
 | Where | What to check |
@@ -66,11 +66,22 @@ The lamp returns to its normal state after the last flash. An already lit headli
 
 ### Original G30 display
 
-The original dashboard receives a numeric speed field, mode and unit indicators, battery level, light and buzzer commands, lock and warning states and a fault number. Under General, choose the idle readout (battery percentage, voltage, controller or motor temperature (highest current reading across connected units)). The number changes while the fixed printed markings remain the same. Custom text, fonts, graphics and arbitrary colours belong in the VESC Tool App UI. Preserve warning and fault indications when adding temporary readouts.
+Open **App UI → gear → Dash**, edit the settings and press **Save**. The preview uses example data. Turn the dashboard off and on while stationary to see the sequence. All custom views are optional. The normal speed readout is the default.
 
-**FOC / BLDC** requires one controller with both modes configured. Switching also flips motor direction inversion. Leave it off unless both configurations have been checked. Choose Brake, Throttle, Locked and either Hold or one to five power-button taps. Hold requires a lever. Release both levers after the gesture. G30 code **81** signals BLDC and **82** signals FOC. Wait for neutral confirmation and check direction before use.
+| Control | What the original display receives |
+| --- | --- |
+| Custom startup | Three numbers, half a second each, while stationary. Try `A0`, `C5`, `E9`. |
+| Show battery % at startup | Battery percentage for the remainder of the first three seconds, including after an intro. |
+| Startup beeps | Choose any of four half-second beats. Selecting a beat enables Power On Beep in el sus. Clear all beats for the standard behaviour. |
+| Riding | Speed, blink speed, battery power, or speed alternating with power. Blink sends 0 for 250 ms each second. |
+| Idle Display | Enable separately for Normal and Secret. Choose battery %, voltage, hottest VESC or motor in °C, range in km, current magnitude in A, or Cycle 4. |
+| Cycle interval | 1–4 seconds per page. Cycle 4 rotates through battery %, voltage, VESC °C and motor °C. The riding cycle alternates speed and power. |
 
-[Drive status and interrupted switch recovery](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/blob/1.8-pre.6/DRIVE-DIAGNOSTICS.md)
+**Reading extended digits.** The left character represents tens and the right one is decimal. Type 00–99, A0–E9 or a number up to 149. For instance, A1 means 101 and C5 means 125. This is a display convention, not a hexadecimal byte. Actual glyphs, leading zeros and buzzer timing depend on the stock BLE firmware. The package does not draw graphics or change segment colours.
+
+**Power** shows the magnitude of battery voltage × battery current, including regeneration, rounded to tens of watts. For example, 42 means 420 W, A0 means 1000 W and E9 is the ceiling at 1490 W. The fixed speed unit stays visible, so use standard Speed whenever an uninterrupted speed reading is needed. The firmware retains its separate fault field. Test on a stand first.
+
+[Drive status and interrupted switch recovery](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/blob/1.8-pre.7/DRIVE-DIAGNOSTICS.md)
 
 ## Music
 
@@ -83,7 +94,7 @@ The player checks current, duty and RPM before starting. During playback it tole
 | MIDI | Highest active note, drums skipped, timing rounded to 40 ms | 60 s |
 | MP3 / WAV | Mono, 2.4 kHz, signed 8-bit. Use USB and expect limited fidelity and possible gaps. | 15 s |
 
-1. [Download music.py](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/raw/refs/tags/1.8-pre.6/tools/music.py). Use Python with Tk. For MIDI run `py -m pip install mido`. For audio install FFmpeg on PATH.
+1. [Download music.py](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/raw/refs/tags/1.8-pre.7/tools/music.py). Use Python with Tk. For MIDI run `py -m pip install mido`. For audio install FFmpeg on PATH.
 2. Run `py music.py`, choose a file and leave the clipboard dialog open.
 3. In **Music**, press **Paste**, then **Play**. The score is temporary and uses no EEPROM.
 
