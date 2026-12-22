@@ -379,6 +379,8 @@
                     (set n (let ((v (read-setting n))) (if (eq v 'unset) (if (and v2-layout (eq n 'legal-ramp-seconds)) 0.0 (eval n)) v)))) }))
         ; The optional raw brake threshold was added after the initial FW 7.00.
         (setq brake-start-known (eq (first (trap (conf-get 'adc-v2-start))) 'exit-ok))
+        ; Ignore stray data in previously unused slots until App UI tags the pair.
+        (if (!= (shr dash-options 8) 0xD5) { (setq dash-intro 0) (setq dash-options 0) })
         (setq flash-step -1)
         (setq flash-at nil)
         (setq flash-enabled (and (>= flash-code 0) (< flash-code 30) (= (bitwise-and flash-code 1) 1)))
@@ -595,7 +597,7 @@
     (if on
         (if off {
             (setq off false)
-            (if power-on-beep (setq feedback 1))
+            (if (and power-on-beep (= (bitwise-and dash-options 15) 0)) (setq feedback 1))
             (setq unlock false)
             (boot-state)
             (apply-mode)
@@ -682,7 +684,7 @@
         )
 })
 
-; One setting as the UI reads it back. The type in setting-defs picks the shape,
+; One setting as the UI reads it back. The type in setting-schema picks the shape,
 ; so no group needs to carry a format string of its own - the UI parses every
 ; number with parseFloat either way.
 ; the stored value, or the table default when the slot has never been written -
@@ -762,6 +764,8 @@
 ; off/on/off/on and sampled each time: the off/on pair therefore comes from
 ; the identical lever position, so the only variable is the light itself.
 
+(defun bounded (x low high) (if (< x low) low (if (> x high) high x)))
+
 (defun calib-reset-accum()
     {
         (setq calib-off-sum 0.0) (setq calib-off-cnt 0)
@@ -793,12 +797,8 @@
                 (var offset (- on-rel (* gain off-rel)))
                 ; hard safety bounds - gain must stay well clear of 0 (division
                 ; at runtime) and within a sane range for a lighting-induced sag
-                (if (< gain 0.3) (setq gain 0.3))
-                (if (> gain 3.0) (setq gain 3.0))
-                (if (< offset -1.5) (setq offset -1.5))
-                (if (> offset 1.5) (setq offset 1.5))
                 (send-data (str-merge "calib-result " label " "
-                    (str-from-n offset "%.3f ") (str-from-n gain "%.3f ")
+                    (str-from-n (bounded offset -1.5 1.5) "%.3f ") (str-from-n (bounded gain 0.3 3.0) "%.3f ")
                     (str-from-n off-rel "%.3f ") (str-from-n off-full "%.3f ")
                     (str-from-n on-rel "%.3f ") (str-from-n on-full "%.3f")))
             }
@@ -809,12 +809,9 @@
 (defun calib-phase-label(phase) (if (= phase 0) "rel" "full"))
 
 ; 1-based sample number across the whole run, for the UI progress readout
-(defun calib-slot-index() (+ (* calib-phase calib-slots) calib-slot 1))
-(defun calib-slot-total() (* calib-slots 2))
-
 (defun calib-slot-progress()
-    (str-merge (str-from-n (calib-slot-index) "%d") " " (str-from-n (calib-slot-total) "%d"))
-)
+    (str-merge (str-from-n (+ (* calib-phase calib-slots) calib-slot 1) "%d ")
+               (str-from-n (* calib-slots 2) "%d")))
 
 (defun calib-can-start() (and (not off) (<= (abs (get-speed)) 1.0)))
 
@@ -975,8 +972,8 @@
         ; Affine light compensation: corrected = (raw - offset) / gain.
         ; gain=1/offset=0 (uncalibrated default) makes this a no-op.
         (var head-on (if flash-enabled lamp-sent light))
-        (var throttle (if head-on (/ (- thr-raw-v light-offset-thr) light-gain-thr) thr-raw-v))
-        (var brake (if head-on (/ (- brk-raw-v light-offset-brk) light-gain-brk) brk-raw-v))
+        (var throttle (bounded (if head-on (/ (- thr-raw-v light-offset-thr) light-gain-thr) thr-raw-v) 0.0 3.3))
+        (var brake (bounded (if head-on (/ (- brk-raw-v light-offset-brk) light-gain-brk) brk-raw-v) 0.0 3.3))
         ; a dash that is not powered up yet reports both levers at 0x0a, far
         ; under any real rest position - taking that as the rest would leave the
         ; levers looking active for good and starve the app of its bulk reads
@@ -985,10 +982,6 @@
         (setq levers-active (or (> dash-thr-raw (+ thr-rest 10))
                                 (> dash-brk-raw (+ brk-rest 10))))
 
-        (if (< throttle 0.0) (setq throttle 0.0))
-        (if (> throttle 3.3) (setq throttle 3.3))
-        (if (< brake 0.0) (setq brake 0.0))
-        (if (> brake 3.3) (setq brake 3.3))
 
         (setq thr-corr-v throttle) ; pre-mask - cruise release detection needs it
 
@@ -1193,9 +1186,7 @@
         ; is dropped, because the virtual button is ours to let go of.
         ; Scaled to the measured frame rate - a fixed half second fires by itself
         ; once an app is connected and the dash drops to ten frames a second.
-        (var wd (* 8 rx-gap-avg))
-        (if (< wd 0.5) (setq wd 0.5))
-        (if (> wd 1.5) (setq wd 1.5))
+        (var wd (bounded (* 8 rx-gap-avg) 0.5 1.5))
         (cond
             (drive-hold (update-drive-hold))
             ((and (or software-adc software-adc2) (> (secs-since last-rx) wd))
@@ -1251,9 +1242,24 @@
     )
 )
 
-(defun idle-value ()
-    (rnd (match (to-i idle-display)
-        (1 cur-vin) (2 cur-fet-max) (3 cur-mot-max) (_ cur-batt))))
+; Three 7-bit intro numbers stored as value+1. Bit 21 adds a battery page.
+; Options: low nibble = four start beeps, bits 4..5 = riding view,
+; bits 6..7 = time per cycling page minus one second.
+(defun dash-value (speed idle age) {
+    (var frame (to-i (* age 2)))
+    (var mode (bitwise-and (shr dash-options 4) 3))
+    (var page (mod (to-i (/ age (+ 1 (bitwise-and (shr dash-options 6) 3)))) 4))
+    (cond
+        ((and idle (< frame 3) (> (bitwise-and dash-intro 127) 0))
+            (- (bitwise-and (shr dash-intro (* 7 frame)) 127) 1))
+        ((and idle (< frame 6) (> dash-intro 2097151)) (rnd cur-batt))
+        ((and idle (if unlock show-batt-idle-secret show-batt-in-idle))
+            (rnd (match (to-i (if (= idle-display 6) page idle-display))
+                (1 cur-vin) (2 cur-fet-max) (3 cur-mot-max) (4 cur-range) (5 (abs cur-amps)) (_ cur-batt))))
+        ((and (= mode 1) (= (mod (to-i (* age 4)) 4) 3)) 0)
+        ((or (= mode 2) (and (= mode 3) (= (mod page 2) 1))) (bounded (rnd (/ (abs (* cur-vin cur-amps)) 10)) 0 99))
+        (t speed))
+})
 
 (defun build-dash-frame () ; contents of the 0x64 reply
     {
@@ -1290,11 +1296,16 @@
         ; Only compensate for a flash after the command reaches a dash frame.
         (setq lamp-sent (!= (bitwise-and (bufget-u8 tx-frame (+ tx-base 2)) lamp) 0))
         (var error-code (if (> alarm 0) 99 (get-fault)))
+        (var age (secs-since app-boot-time))
+        (var tick (to-i (* age 4)))
+        (if (and power-on-beep (< tick 8) (= (mod tick 2) 0) (not off) (= error-code 0)
+                 (> (bitwise-and dash-options (shl 1 (shr tick 1))) 0) (= feedback 0))
+            (setq feedback 1))
         (bufset-u8 tx-frame (+ tx-base 4)
             (cond (lock 0)
                   ((and cruising (< (secs-since cruise-shown-time) 3)) 125)
-                  ((and (<= current-speed 1) (if unlock show-batt-idle-secret show-batt-in-idle)) (idle-value))
-                  (t disp-speed)))
+                  ((or off (!= error-code 0)) disp-speed)
+                  (t (bounded (dash-value disp-speed (<= current-speed 1) age) 0 100))))
         ; The stock G30 renders the fault byte in red. Actual alarms and faults take priority.
         (bufset-u8 tx-frame (+ tx-base 5)
             (if (and (= model 0) (not off) (= error-code 0)
@@ -1351,7 +1362,7 @@
             (var lo (mod (bitwise-and n 0x7FFFFFFF) 100000))
             (var hi (mod (bitwise-and (shr n 7) 0x7FFFFFFF) 100000))
             (var s (str-merge "VESC" (str-from-n hi "%05d") (str-from-n lo "%05d")))
-            (looprange i 0 14 (bufset-u8 app-serial i (bufget-u8 s i)))
+            (bufcpy app-serial 0 s 0 14)
             ; 0xDA-0xDF is the ESC CPU id, and apps print it as plain hex. Pack
             ; the serial digits two per byte so it reads back as the serial
             ; instead of as an unrecognisable number.
@@ -1362,11 +1373,7 @@
     )
 )
 
-(defun app-build-pin ()
-    (let ((s (str-from-n app-pin "%06d")))
-        (looprange i 0 6 (bufset-u8 app-pin-buf i (bufget-u8 s i)))
-    )
-)
+(defun app-build-pin () (bufcpy app-pin-buf 0 (str-from-n app-pin "%06d") 0 6))
 
 (defun app-word (buf idx) ; register pair out of a byte string, little endian
     (bufget-u16 buf (* idx 2) 'little-endian)
@@ -1379,7 +1386,7 @@
 (defun rnd (v) (to-i (if (< v 0) (- v 0.5) (+ v 0.5))))
 
 (defun app-clamp16 (v)
-    (cond ((> v 32767) 32767) ((< v -32768) -32768) (t (rnd v)))
+    (rnd (bounded v -32768 32767))
 )
 
 (defun app-sysinfo (key) (let ((v 0)) { (trap (setq v (sysinfo key))) (to-i v) }))
@@ -1431,23 +1438,23 @@
         ; than all together, so no single pass can hold the evaluator for long.
         (if (> (secs-since app-slow-time) 0.5) {
             (setq app-slow-time (systime))
-            (cond
-                ((= app-slow-step 0) {
+            (match (to-i app-slow-step)
+                (0 {
                     (refresh-capacity)
                     (setq cur-range (send-state-range))
                     (setq cur-trip (to-i (- (get-dist-abs) base-dist)))
                 })
-                ((= app-slow-step 1) {
+                (1 {
                     (setq cur-odo (app-sysinfo 'odometer))
                     (setq cur-runtime (app-sysinfo 'runtime))
                     (setq cur-maxkmh (send-state-maxkmh))
                 })
-                ((= app-slow-step 2)
+                (2
                     (if (!= model 1) {
                         (build-app-frame app-f-40 0x40 30)
                     })
                 )
-                (t (if (and b0-wanted (!= model 1)) {
+                (_ (if (and b0-wanted (!= model 1)) {
                     (setq b0-wanted false)
                     (build-app-frame app-f-b0 0xb0 52)
                 }))
@@ -1597,7 +1604,7 @@
         (_ (cond
             ((or (= reg 0x70) (= reg 0x71))
                 (if (and on (<= (abs cur-speed-kmh) 0.5)) (app-todo+ (if (= reg 0x70) 32 128))))
-            ((or (= reg 0x7a) (= reg 0x76) (= reg 0x90)) (setq light on))
+            ((member (to-i reg) '(0x7a 0x76 0x90)) (setq light on))
             ((or (= reg 0x91) (= reg 0x92)) (app-change 'alarm-tone on 4))))
     )
 })
@@ -1753,7 +1760,7 @@
 ; except the speed, which is metres/hour here and 0.1 km/h there, so it saturates
 ; the u16 at 65 km/h.
 (defun xm-word (reg)
-    (if (or (= reg 0x26) (= reg 0x65) (= reg 0xb5) (= reg 0xb6))
+    (if (member (to-i reg) '(0x26 0x65 0xb5 0xb6))
         (app-clamp16 (* (abs cur-speed-kmh) 1000))
         (nb-word reg)
     )
@@ -2028,16 +2035,10 @@
     }
 )
 
-(defun cycle-mode()
-    {
-        (cond
-            ((= speedmode 1) (setq speedmode 4))
-            ((= speedmode 2) (setq speedmode 1))
-            ((= speedmode 4) (setq speedmode 2))
-        )
-        (apply-mode)
-    }
-)
+(defun cycle-mode() {
+    (setq speedmode (match (to-i speedmode) (1 4) (2 1) (_ 2)))
+    (apply-mode)
+})
 
 (defun toggle-light()
     (setq light (not light))
@@ -2218,18 +2219,14 @@
 ; Speed mode implementation
 (defun apply-mode() {
     (reset-profile-taps)
-    (if (not unlock)
-        (cond
-            ((= speedmode 1) (configure-speed drive-speed drive-watts drive-current drive-fw drive-om))
-            ((= speedmode 2) (configure-speed eco-speed eco-watts eco-current eco-fw eco-om))
-            ((= speedmode 4) (configure-speed sport-speed sport-watts sport-current sport-fw sport-om))
-        )
-        (cond
-            ((= speedmode 1) (configure-speed secret-drive-speed secret-drive-watts secret-drive-current secret-drive-fw secret-drive-om))
-            ((= speedmode 2) (configure-speed secret-eco-speed secret-eco-watts secret-eco-current secret-eco-fw secret-eco-om))
-            ((= speedmode 4) (configure-speed secret-sport-speed secret-sport-watts secret-sport-current secret-sport-fw secret-sport-om))
-        )
-    )
+    (match (to-i speedmode)
+        (1 (if unlock (configure-speed secret-drive-speed secret-drive-watts secret-drive-current secret-drive-fw secret-drive-om)
+                      (configure-speed drive-speed drive-watts drive-current drive-fw drive-om)))
+        (2 (if unlock (configure-speed secret-eco-speed secret-eco-watts secret-eco-current secret-eco-fw secret-eco-om)
+                      (configure-speed eco-speed eco-watts eco-current eco-fw eco-om)))
+        (4 (if unlock (configure-speed secret-sport-speed secret-sport-watts secret-sport-current secret-sport-fw secret-sport-om)
+                      (configure-speed sport-speed sport-watts sport-current sport-fw sport-om)))
+        (_ nil))
 })
 
 (defun configure-speed(speed watts current fw om) ; one gate per parameter, normal and secret alike
