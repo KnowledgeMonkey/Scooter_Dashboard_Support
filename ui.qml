@@ -137,7 +137,7 @@ Item {
     property bool statePending: false
     property double statePendingSince: 0
     readonly property var settingsMsgs: ["model", "general", "temps", "modes",
-        "secret", "apply", "gesture", "misc", "rear", "cruise", "alarm", "sound", "beeps", "normal", "ramp", "start", "taps", "entry", "flasher", "commutation", "identity"]
+        "secret", "apply", "gesture", "misc", "rear", "cruise", "alarm", "sound", "beeps", "normal", "ramp", "start", "taps", "entry", "flasher", "commutation", "display", "identity"]
 
     // The low three bits hold the first tap. Keep the editable draft even
     // when the rider temporarily changes the sequence length in the form.
@@ -719,6 +719,36 @@ Item {
         queueCode("(save-group '" + name + " (list " + vals.join(" ") + "))")
     }
 
+    function packDisplay() {
+        var intro = bootBattery.checked ? 1 << 21 : 0
+        if (animateDash.checked) {
+            var fields = [digitA, digitB, digitC]
+            for (var i = 0; i < 3; i++)
+                intro |= (1 + Math.min(99, Math.max(0, Math.floor(Number(fields[i].text) || 0)))) << (7 * i)
+        }
+        var flags = beepSteps.valueMask | (rideView.currentIndex << 4) | (cycleTime.currentIndex << 6)
+        return [intro, (intro || flags) ? 0xD500 + flags : 0]
+    }
+
+    function unpackDisplay(intro, options) {
+        if ((options >>> 8) !== 0xD5) intro = options = 0
+        var valid = intro >= 0 && intro < (1 << 22)
+        var values = []
+        for (var i = 0; i < 3; i++) {
+            var value = ((intro >> (7 * i)) & 127) - 1
+            if (value < 0 || value > 99) valid = false
+            values.push(value)
+        }
+        animateDash.checked = valid
+        digitA.text = valid ? values[0] : "11"
+        digitB.text = valid ? values[1] : "55"
+        digitC.text = valid ? values[2] : "88"
+        bootBattery.checked = !!(intro & (1 << 21))
+        beepSteps.valueMask = options & 15
+        rideView.currentIndex = (options >> 4) & 3
+        cycleTime.currentIndex = (options >> 6) & 3
+    }
+
     // Slot 127 keeps the original off/on encoding for a single 2 Hz flash.
     function flashCode() {
         return flashCount.currentIndex * 6 + [2, 0, 4][flashRate.currentIndex] + (flashEnabled.checked ? 1 : 0)
@@ -1088,6 +1118,7 @@ Item {
         saveGroup("start", [Math.max(0, readSpeed(secretStartSpeed, 1))])
         saveGroup("entry", [Math.max(0, readSpeed(secretEntrySpeed, 1))])
         saveGroup("flasher", [flashCode()])
+        saveGroup("display", packDisplay())
         saveGroup("commutation", [drivePresses.currentIndex > 0 ? "true" : "false",
             drivePresses.currentIndex > 0 ? drivePresses.currentIndex - 1 : 4,
             comboFromBoxes(driveBrake, driveThrottle), boolAtom(driveLocked)])
@@ -1127,7 +1158,7 @@ Item {
     // misc first, exactly as send-settings orders it: it carries the mph switch, and
     // every speed after it is formatted for whichever unit it sets
     readonly property var cfgKeys: ["misc", "general", "temps", "modes", "secret",
-        "apply", "gesture", "rear", "cruise", "alarm", "sound", "beeps", "normal", "ramp", "start", "taps", "entry", "flasher", "commutation"]
+        "apply", "gesture", "rear", "cruise", "alarm", "sound", "beeps", "normal", "ramp", "start", "taps", "entry", "flasher", "commutation", "display"]
 
     function cfgExport() {
         var out = ["vss-settings 1"]
@@ -1216,6 +1247,8 @@ Item {
             setSpeed(minSpeed, parts[5], 1)
             appEnable.checked = parseBoolToken(parts[6])
             idleDisplay.currentIndex = Number.parseInt(parts[7]) || 0
+        } else if (parts[0] === "display") {
+            unpackDisplay(Number(parts[1]), Number(parts[2]))
         } else if (parts[0] === "flasher") {
             var pattern = parts[1] === "true" ? 1 : Number(parts[1])
             if (!(pattern >= 0 && pattern < 30 && pattern === Math.floor(pattern))) pattern = 0
@@ -1917,10 +1950,10 @@ Item {
                 color: root.cWell
 
                 Rectangle {
-                    width: secTrack.width / 6
+                    width: secTrack.width / 7
                     height: parent.height
                     radius: parent.radius
-                    x: (swipeView.currentIndex - 1) * secTrack.width / 6
+                    x: (swipeView.currentIndex - 1) * secTrack.width / 7
                     color: root.cEdge
                     Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 }
@@ -1928,9 +1961,9 @@ Item {
                 Row {
                     anchors.fill: parent
                     Repeater {
-                        model: ["General", "Modes", "Setup", "el sus", "ID", "Music"]
+                        model: ["General", "Modes", "Setup", "el sus", "ID", "Music", "Dash"]
                         Item {
-                            width: secTrack.width / 6
+                            width: secTrack.width / 7
                             height: secTrack.height
                             Label {
                                 anchors.centerIn: parent
@@ -2859,45 +2892,7 @@ Item {
                                     TextField { font.pointSize: root.titleSize * 0.95; id: legalRamp; onEditingFinished: setReal(legalRamp, Math.max(0, Math.min(10, readReal(legalRamp, 2))), 2); horizontalAlignment: TextInput.AlignHCenter; Layout.preferredWidth: 100; maximumLength: 7; inputMethodHints: Qt.ImhFormattedNumbersOnly; topPadding: 0; bottomPadding: 0; leftPadding: 6; rightPadding: 6; verticalAlignment: TextInput.AlignVCenter; background: Rectangle { radius: 10; implicitHeight: 34; color: parent.enabled ? root.cCtl : root.cCard } }
                                 }
 
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 40
-                                    Label { font.bold: true; text: "Idle Display"; Layout.fillWidth: true }
-                                    CheckBox { id: showBatteryInIdle; text: "Normal"; spacing: 4; topPadding: 0; bottomPadding: 0; leftPadding: 14; rightPadding: 14; indicator: Item { } background: Rectangle { radius: 9; implicitHeight: 36; color: parent.checked ? root.cAccentBg2 : root.cCard; opacity: parent.enabled ? 1 : 0.45; Behavior on color { ColorAnimation { duration: 140 } } } contentItem: Label { text: parent.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pointSize: root.titleSize * 0.95; color: parent.checked ? root.cAccent : root.cDim } }
-                                    CheckBox { id: showBatterySecret; text: "Secret"; spacing: 4
-                                        enabled: secretEnabled.checked
-                                        topPadding: 0; bottomPadding: 0; leftPadding: 14; rightPadding: 14; indicator: Item { } background: Rectangle { radius: 9; implicitHeight: 36; color: parent.checked ? root.cAccentBg2 : root.cCard; opacity: parent.enabled ? 1 : 0.45; Behavior on color { ColorAnimation { duration: 140 } } } contentItem: Label { text: parent.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pointSize: root.titleSize * 0.95; color: parent.checked ? root.cAccent : root.cDim } }
-                                }
-                                Label { text: "Show a different value on the dash while standing still."; opacity: 0.6; font.pointSize: root.titleSize * 0.85; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.topMargin: -6 }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Label {
-                                        text: "Idle Display Shows"
-                                        font.bold: true
-                                        Layout.fillWidth: true
-                                        enabled: showBatteryInIdle.checked || showBatterySecret.checked
-                                    }
-                                    ComboBox {
-                                        id: idleDisplay
-                                        background: Rectangle { radius: 10; color: root.cCtl; implicitHeight: 34 }
-                                        popup.background: Rectangle { radius: 12; color: root.cCard; border.width: 1; border.color: root.cEdge }
-                                        popup.padding: 6
-                                        popup.height: popup.contentItem.implicitHeight + 12
-                                        topInset: 0
-                                        bottomInset: 0
-                                        topPadding: 0
-                                        bottomPadding: 0
-                                        implicitHeight: 34
-                                        font.weight: Font.Normal; font.pointSize: root.titleSize * 0.95
-                                        Component.onCompleted: { popup.contentItem.boundsBehavior = Flickable.StopAtBounds; popup.contentItem.interactive = false }
-                                        delegate: comboItem
-                                        Layout.preferredWidth: 130
-                                        enabled: showBatteryInIdle.checked || showBatterySecret.checked
-                                        model: ["Battery %", "Battery V", "VESC " + root.degUnit, "Motor " + root.degUnit]
-                                    }
-                                }
-                                Label { text: "Select what to show while standing still."; opacity: 0.6; font.pointSize: root.titleSize * 0.85; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.topMargin: -6 }
+                                Button { text: "Idle display and startup  →  Dash"; Layout.fillWidth: true; onClicked: swipeView.currentIndex = 7 }
 
 
 
@@ -4412,6 +4407,217 @@ Item {
                                 onClicked: root.beginMusic()
                             }
                             Button { text: "Stop"; Layout.fillWidth: true; enabled: root.musicActive; onClicked: root.endMusic("Stopped") }
+                        }
+                    }
+                }
+            }
+            Page {
+                id: dashPage
+                enabled: !root.isSlave
+                ScrollView {
+                    id: dashScroll
+                    anchors.fill: parent
+                    contentWidth: availableWidth
+                    contentHeight: dashColumn.implicitHeight
+                    clip: true
+                    ColumnLayout {
+                        id: dashColumn
+                        width: dashScroll.availableWidth
+                        spacing: 10
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 92
+                            radius: 14
+                            color: "#16171c"
+                            property int step: 0
+                            id: dashPreview
+                            Timer {
+                                interval: 500
+                                running: swipeView.currentIndex === 7 && (animateDash.checked || bootBattery.checked)
+                                repeat: true
+                                onTriggered: dashPreview.step = (dashPreview.step + 1) % (bootBattery.checked ? 6 : 3)
+                            }
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 14
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: "STARTUP PREVIEW"; font.bold: true; color: "#f29c65" }
+                                    Label {
+                                        color: "#d0d1d9"
+                                        text: animateDash.checked && dashPreview.step < 3 ? "Frame " + (dashPreview.step + 1) + " / 3" :
+                                              bootBattery.checked ? "Battery % · example" : "Standard"
+                                    }
+                                }
+                                Label {
+                                    font.pixelSize: 50
+                                    font.bold: true
+                                    color: "white"
+                                    text: animateDash.checked && dashPreview.step < 3 ?
+                                          String(Number([digitA.text, digitB.text, digitC.text][dashPreview.step]) || 0) :
+                                          bootBattery.checked ? "78" : "0"
+                                }
+                            }
+                        }
+                        Rectangle {
+                            color: root.cCard
+                            radius: 12
+                            Layout.fillWidth: true
+                            implicitHeight: bootColumn.implicitHeight + 24
+                            ColumnLayout {
+                                id: bootColumn
+                                width: parent.width - 24
+                                x: 12; y: 12
+                                spacing: 6
+                                Switch { id: animateDash; objectName: "animateDash"; text: "Custom startup · 0.5 s per frame" }
+                                RowLayout {
+                                    enabled: animateDash.checked
+                                    Layout.fillWidth: true
+                                    TextField {
+                                        id: digitA
+                                        text: "11"
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                                        maximumLength: 2; validator: IntValidator { bottom: 0; top: 99 }
+                                        inputMethodHints: Qt.ImhDigitsOnly
+                                        horizontalAlignment: TextInput.AlignHCenter
+                                        selectByMouse: true
+                                        background: Rectangle { radius: 8; color: root.cCtl; implicitHeight: 38 }
+                                    }
+                                    TextField {
+                                        id: digitB
+                                        text: "55"
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                                        maximumLength: 2; validator: IntValidator { bottom: 0; top: 99 }
+                                        inputMethodHints: Qt.ImhDigitsOnly
+                                        horizontalAlignment: TextInput.AlignHCenter
+                                        selectByMouse: true
+                                        background: Rectangle { radius: 8; color: root.cCtl; implicitHeight: 38 }
+                                    }
+                                    TextField {
+                                        id: digitC
+                                        text: "88"
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                                        maximumLength: 2; validator: IntValidator { bottom: 0; top: 99 }
+                                        inputMethodHints: Qt.ImhDigitsOnly
+                                        horizontalAlignment: TextInput.AlignHCenter
+                                        selectByMouse: true
+                                        background: Rectangle { radius: 8; color: root.cCtl; implicitHeight: 38 }
+                                    }
+                                }
+                                Switch { id: bootBattery; text: "Show battery % at startup" }
+                                Label { text: "Startup beeps"; font.bold: true }
+                                RowLayout {
+                                    id: beepSteps
+                                    property int valueMask: 0
+                                    Layout.fillWidth: true
+                                    Repeater {
+                                        model: 4
+                                        Button {
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
+                                            highlighted: !!(beepSteps.valueMask & (1 << index))
+                                            text: String(index + 1)
+                                            background: Rectangle {
+                                                implicitHeight: 34; radius: 8
+                                                color: parent.highlighted ? root.cAccentBg2 : root.cCtl
+                                                border.color: parent.highlighted ? root.cAccent : root.cEdge
+                                            }
+                                            contentItem: Label {
+                                                text: parent.text; font.bold: true
+                                                color: parent.highlighted ? root.cAccent : root.cDim
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                            onClicked: {
+                                                beepSteps.valueMask ^= 1 << index
+                                                if (beepSteps.valueMask) powerOnBeep.checked = true
+                                                root.markDirty()
+                                            }
+                                        }
+                                    }
+                                }
+                                Label {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.cDim
+                                    text: !powerOnBeep.checked ? "Power On Beep is off in el sus." :
+                                          beepSteps.valueMask ? "Selected beats sound 0.5 s apart. Clear all for the standard beep." :
+                                          "Tap up to four beats to replace the standard beep."
+                                }
+                            }
+                        }
+                        Rectangle {
+                            radius: 12
+                            color: root.cCard
+                            Layout.fillWidth: true
+                            implicitHeight: views.implicitHeight + 24
+                            ColumnLayout {
+                                id: views
+                                width: parent.width - 24
+                                x: 12; y: 12
+                                spacing: 10
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: "Riding"; Layout.fillWidth: true; font.bold: true }
+                                    ComboBox {
+                                        id: rideView; objectName: "rideView"
+                                        Layout.preferredWidth: 178
+                                        model: ["Speed", "Blink speed", "Power ×10 W", "Speed / power"]
+                                    }
+                                }
+                                Label {
+                                    visible: rideView.currentIndex !== 0
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.cAccent
+                                    text: rideView.currentIndex === 1 ? "Speed alternates with 0 for 0.25 s each second." :
+                                          "Power is absolute battery power. 42 means 420 W. Maximum 99. The printed speed unit stays visible."
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 40
+                                    Label { font.bold: true; text: "Idle Display"; Layout.fillWidth: true }
+                                    CheckBox { id: showBatteryInIdle; text: "Normal"; spacing: 4; topPadding: 0; bottomPadding: 0; leftPadding: 14; rightPadding: 14; indicator: Item { } background: Rectangle { radius: 9; implicitHeight: 36; color: parent.checked ? root.cAccentBg2 : root.cCard; opacity: parent.enabled ? 1 : 0.45; Behavior on color { ColorAnimation { duration: 140 } } } contentItem: Label { text: parent.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pointSize: root.titleSize * 0.95; color: parent.checked ? root.cAccent : root.cDim } }
+                                    CheckBox { id: showBatterySecret; text: "Secret"; spacing: 4
+                                        enabled: secretEnabled.checked
+                                        topPadding: 0; bottomPadding: 0; leftPadding: 14; rightPadding: 14; indicator: Item { } background: Rectangle { radius: 9; implicitHeight: 36; color: parent.checked ? root.cAccentBg2 : root.cCard; opacity: parent.enabled ? 1 : 0.45; Behavior on color { ColorAnimation { duration: 140 } } } contentItem: Label { text: parent.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pointSize: root.titleSize * 0.95; color: parent.checked ? root.cAccent : root.cDim } }
+                                }
+                                Label { text: "Show a different value on the dash while standing still."; opacity: 0.6; font.pointSize: root.titleSize * 0.85; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.topMargin: -6 }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label {
+                                        text: "Idle Display Shows"
+                                        font.bold: true
+                                        Layout.fillWidth: true
+                                        enabled: showBatteryInIdle.checked || showBatterySecret.checked
+                                    }
+                                    ComboBox {
+                                        id: idleDisplay
+                                        background: Rectangle { radius: 10; color: root.cCtl; implicitHeight: 34 }
+                                        popup.background: Rectangle { radius: 12; color: root.cCard; border.width: 1; border.color: root.cEdge }
+                                        popup.padding: 6
+                                        popup.height: popup.contentItem.implicitHeight + 12
+                                        topInset: 0
+                                        bottomInset: 0
+                                        topPadding: 0
+                                        bottomPadding: 0
+                                        implicitHeight: 34
+                                        font.weight: Font.Normal; font.pointSize: root.titleSize * 0.95
+                                        Component.onCompleted: { popup.contentItem.boundsBehavior = Flickable.StopAtBounds; popup.contentItem.interactive = false }
+                                        delegate: comboItem
+                                        Layout.preferredWidth: 148
+                                        enabled: showBatteryInIdle.checked || showBatterySecret.checked
+                                        model: ["Battery %", "Battery V", "VESC °C", "Motor °C", "Range km", "Current A", "Cycle 4"]
+                                    }
+                                }
+                                Label { text: "Cycle 4 shows battery %, voltage, VESC °C and motor °C in order."; opacity: 0.6; font.pointSize: root.titleSize * 0.85; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.topMargin: -6 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: "Cycle interval"; Layout.fillWidth: true; font.bold: true }
+                                    ComboBox { id: cycleTime; Layout.preferredWidth: 110; model: ["1 s", "2 s", "3 s", "4 s"] }
+                                }
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.cDim
+                            text: "Save and restart the dashboard to see the intro. The preview uses example data. Stock displays vary."
                         }
                     }
                 }

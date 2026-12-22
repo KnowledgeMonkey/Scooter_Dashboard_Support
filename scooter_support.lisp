@@ -282,14 +282,20 @@
     (setq motor-slot (if v2-layout 48 119))
 })
 
-(defunret setting-row (name)
+; Group walks already have the row. Only individual lookups need a name search.
+(defunret named-row (name)
     (loopforeach group setting-schema {
         (var d (assoc (cdr group) name))
-        (if d (return
-            (if (and v2-layout (> (length d) 2))
-                (if (eq name 'legal-ramp-seconds) '(112 0.0)
-                    (cons (ix d 2) (cdr d))) d)))
+        (if d (return (cons name d)))
     }))
+
+(defun setting-row (item) {
+    (var row (if (eq (type-of item) 'type-list) item (named-row item)))
+    (if (and v2-layout (> (length row) 3))
+        (if (eq (first row) 'legal-ramp-seconds) '(112 0.0)
+            (cons (ix row 3) (cdr (cdr row))))
+        (cdr row))
+})
 
 (defun setting-type (d)
     (let ((ty (type-of (second d))))
@@ -317,7 +323,7 @@
         (var addr (first d))
         (var ty (setting-type d))
         (var new (if (eq ty 'b) (if val 1 0) val))
-        (var dflt (let ((x (second d))) (if (eq ty 'b) (if x 1 0) x)))
+        (var dflt (let ((x (eval (second d)))) (if (eq ty 'b) (if x 1 0) x)))
         (var cur (if (eq ty 'f) (eeprom-read-f addr) (eeprom-read-i addr)))
         ; An empty slot already reads back as its table default, so storing that
         ; default into it changes nothing and costs a flash write. On a unit
@@ -349,7 +355,7 @@
         (loopforeach group setting-schema (loopforeach s (cdr group)
             (let ((n (ix s 0)))
                 (if (not (member n '(model ver-code)))
-                    (write-setting n (ix s 2))))))
+                    (write-setting s (eval (second (setting-row s))))))))
     }
 )
 
@@ -376,7 +382,7 @@
             (loopforeach row (cdr g) {
                 (var n (first row))
                 (if (not (member n speed-settings))
-                    (set n (let ((v (read-setting n))) (if (eq v 'unset) (if (and v2-layout (eq n 'legal-ramp-seconds)) 0.0 (eval n)) v)))) }))
+                    (set n (setting-def row))) }))
         ; The optional raw brake threshold was added after the initial FW 7.00.
         (setq brake-start-known (eq (first (trap (conf-get 'adc-v2-start))) 'exit-ok))
         ; Ignore stray data in previously unused slots until App UI tags the pair.
@@ -394,7 +400,7 @@
             (setq digits (shr digits 3))
         })
         ; the Control tab switch is persisted on its own, outside any group
-        (setq cruise-enabled (let ((v (read-setting 'cruise-enabled))) (if (eq v 'unset) cruise-enabled v)))
+        (setq cruise-enabled (setting-def 'cruise-enabled))
         ; these divide, so an unwritten slot has to come back as its default and
         ; not as nil - setting-def is what guarantees that
         (setq min-speed (setting-def 'min-speed-kmh))
@@ -508,7 +514,7 @@
         (var i 0)
         (loopforeach n (assoc setting-groups g)
             {
-                (if (< i (length vals)) (write-setting (first n) (ix vals i)))
+                (if (< i (length vals)) (write-setting n (ix vals i)))
                 (setq i (+ i 1))
             }
         )
@@ -691,12 +697,11 @@
 ; which is what every caller wants, and what a bare read-setting cannot give the
 ; ones below that divide by it
 (defun setting-def (n)
-    (let ((v (if use-defaults 'unset (read-setting n))))
-        (if (eq v 'unset) (second (setting-row n)) v))
-)
+    (let ((v (read-setting n)))
+        (if (eq v 'unset) (eval (second (setting-row n))) v)))
 
 (defun setting-str (n)
-    (let ((ty (setting-type (setting-row n))) (v (setting-def n)))
+    (let ((ty (setting-type (setting-row n))) (v (if use-defaults (eval (second (setting-row n))) (setting-def n))))
         {
             (cond
                 ((eq ty 'b) (if v "true" "false"))
@@ -714,7 +719,7 @@
         {
             (var line (to-str (first g)))
             (loopforeach n (cdr g)
-                (setq line (str-merge line " " (setting-str (first n)))))
+                (setq line (str-merge line " " (setting-str n))))
             (send-data line)
             (sleep 0.05)
         }
@@ -2637,17 +2642,12 @@
 
 @const-end
 
-; Initialize the named settings from the same defaults used by reset and AppUi.
-; The speed aliases above have their own runtime units.
+; The boot loader reads typed defaults directly from the schema. Reserve the
+; global names without duplicating numeric defaults in the saved image.
 (loopforeach group setting-schema (loopforeach row (cdr group)
-    (let ((name (first row)) (value (ix row 2)))
+    (let ((name (first row)))
         (if (not (or (eq name 'ver-code) (member name speed-settings)))
-            (eval (list 'def name
-                (if (member name '(temp-warning-motor temp-warning-fet bms-temp-hi bms-temp-lo
-                                   alarm-gyro-threshold alarm-voltage eco-watts eco-fw drive-watts drive-fw
-                                   sport-watts sport-fw secret-eco-watts secret-eco-fw secret-drive-watts
-                                   secret-drive-fw secret-sport-watts secret-sport-fw))
-                    (to-i value) value)))))))
+            (eval (list 'def name nil))))))
 
 ; Without an image the firmware reparses the whole script on every boot, and it
 ; rewrites the const heap from the same base pointer each time - the second boot

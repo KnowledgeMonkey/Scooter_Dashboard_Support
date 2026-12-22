@@ -97,6 +97,19 @@ Item {
                 dashboard.cfgImport(previous + "\\nnormal 2.5 false")
                 if (!normalCruise || normalCruise.checked || dashboard.cfgLines.ramp !== "ramp 2.5")
                     throw new Error("V2 ramp or cruise backup import")
+                const dashGroup = "display 3562508 54709"
+                dashboard.applySettingsLine(dashGroup)
+                if (dashboard.packDisplay().join(" ") !== "3562508 54709" ||
+                    !findField(dashboard, "animateDash").checked ||
+                    findField(dashboard, "rideView").currentIndex !== 3 ||
+                    dashboard.cfgExport().indexOf(dashGroup) < 0)
+                    throw new Error("Custom dashboard import")
+                dashboard.cfgImport(previous)
+                if (dashboard.packDisplay()[1] !== 54709) throw new Error("Legacy backup cleared dash")
+                dashboard.applySettingsLine("display 0 0")
+                if (dashboard.packDisplay().join(" ") !== "0 0") throw new Error("Default dash")
+                dashboard.cfgImport(previous + "\\n" + dashGroup)
+                if (dashboard.packDisplay()[0] !== 3562508) throw new Error("Dash profile restore")
                 const flash = findField(dashboard, "flashEnabled")
                 if (!flash || flash.checked) throw new Error("Flash default")
                 dashboard.applySettingsLine("flasher true")
