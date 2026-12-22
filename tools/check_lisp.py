@@ -237,10 +237,10 @@ def main():
               and n[0] == "def" and n[2] == "'" and isinstance(n[3], list)}
     for group in tables.get("state-defaults", []):
         defs.update(group[1:])
-    if "setting-defs" in tables:
+    if "setting-schema" in tables:
         # The startup loop defines each setting except these separately handled keys.
         aliases = {"ver-code", *tables["speed-settings"]}
-        defs.update(row[0] for row in tables["setting-defs"] if row[0] not in aliases)
+        defs.update(row[0] for group in tables["setting-schema"] for row in group[1:] if row[0] not in aliases)
     calls, free = set(), set()
     for n in tree:
         walk(n, set(), defs, calls, free)

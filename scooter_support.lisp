@@ -69,182 +69,182 @@
 
 (def settings-version 420i32)
 
-; Persistent settings: (label . (eeprom-offset type))
-; Every setting in one place: name, eeprom slot, type, default. read-setting
-; and write-setting look up the first two, restore-defaults writes the last,
-; so a new setting is one line here and nowhere else.
-(def setting-defs '(
-    (ver-code 0 i 0)
-    (software-adc 1 b true) ; ADC1 / throttle from the dashboard
-    (software-adc2 87 b true) ; ADC2 / brake from the dashboard
-    (tail-off-lock 95 b false)
-    (head-off-lock 96 b false)
-    (temp-warning-motor 4 f 80.0) ; temperature warning for motor in degree celsius
-    (temp-warning-fet 5 f 80.0) ; temperature warning for fet in degree celsius
-    (bms-temp-hi 97 f 50.0) ; pack too hot, from the BMS cell sensors
-    (bms-temp-lo 98 f 0.0) ; pack too cold to charge or pull hard
-    (show-batt-in-idle 6 b false) ; show idle-display instead of speed at idle, normal modes
-    (min-speed-kmh 7 f 1.0)
-    (secret-start-kmh 115 f 1.0 111)
-    (profile-taps 116 i 0 2)
-    (secret-entry-kmh 117 f 0.0 3)
-    ; Columns: key, combined slot, type, default, optional V2 slot.
-    ; Motor transaction: 119 on combined, 48 on V2. Slot 72 pins the V2 layout.
-    (ids0 2 i 0 114)
-    (ids1 3 i 0 115)
-    (ids2 47 i 0 116)
-    (ids3 48 i 0 117)
-    (ids4 49 i 0 118)
-    (ids5 50 i 0 119)
-    (ids6 86 i 0 120)
-    (id-drv 125 i 1792 121)
-    (id-ble 126 i 1792 122)
-    (id-bms 123 i 1792)
-    (id-ext 124 i 1792)
-    (flash-code 127 i 0) ; bit 0 enable, groups of six per count, rates 2/1/3 Hz
-    (bldc-shortcut 118 b false 47)
-    (drive-presses 120 i 4 49)
-    (drive-combo 121 i 3 50)
-    (drive-locked 122 b false 86)
-    (legal-ramp-seconds 114 f 1.0 112)
-    (alarm-tone 8 b true)
-    (alarm-speed-threshold 9 f 0.5) ; speed in km/h to trigger alarm
-    (alarm-gyro-threshold 10 f 10.0) ; change in degree/s to trigger alarm
-    (alarm-voltage 11 f 24.0) ; voltage for alarm sound, higher = louder
-    (eco-speed-kmh 12 f 7.0)
-    (eco-current 13 f 0.6)
-    (eco-watts 14 f 400.0)
-    (eco-fw 15 f 0.0)
-    (drive-speed-kmh 16 f 17.0)
-    (drive-current 17 f 0.7)
-    (drive-watts 18 f 500.0)
-    (drive-fw 19 f 0.0)
-    (sport-speed-kmh 20 f 22.0)
-    (sport-current 21 f 1.0)
-    (sport-watts 22 f 700.0)
-    (sport-fw 23 f 0.0)
-    (secret-enabled 24 b true)
-    (secret-eco-speed-kmh 25 f 27.0)
-    (secret-eco-current 26 f 1.0)
-    (secret-eco-watts 27 f 1000.0)
-    (secret-eco-fw 28 f 0.0)
-    (secret-drive-speed-kmh 29 f 47.0)
-    (secret-drive-current 30 f 1.0)
-    (secret-drive-watts 31 f 1500.0)
-    (secret-drive-fw 32 f 0.0)
-    (secret-sport-speed-kmh 33 f 1000.0)
-    (secret-sport-current 34 f 1.0)
-    (secret-sport-watts 35 f 2000.0)
-    (secret-sport-fw 36 f 10.0)
-    (model 37 i 2)
-    (apply-speed 38 b true)
-    (apply-current 39 b true)
-    (apply-watts 40 b true)
-    (apply-fw 41 b true)
-    (secret-presses 42 i 1)
-    (secret-off-presses 89 i 3) ; a gesture that only ever leaves secret, never enters
-    (secret-off-combo 90 i 3)
-    (secret-off-requires-lock 91 b false)
-    (idle-display 92 i 0) ; 0 battery %, 1 battery V, 2 controller C, 3 motor C
-    (secret-combo 43 i 0)
-    (secret-requires-lock 44 b false) ; secret gesture only works while locked
-    (lock-presses 45 i 2)
-    (lock-combo 46 i 1)
-    (mode-presses 51 i 2)
-    (mode-combo 52 i 3)
-    (light-presses 53 i 1)
-    (light-combo 54 i 3)
-    (light-on-boot 55 b false)
-    (button-speed-kmh 56 f 0.1)
-    (boot-mode 57 i 1) ; speed mode applied at boot (1=drive, 2=eco, 4=sport)
-    (show-batt-idle-secret 58 b false) ; same but in secret modes
-    (mode-requires-lock 59 b false)
-    (light-requires-lock 60 b false)
-    (use-mph 61 b false) ; dash shows mph instead of km/h
-    (rear-light-enable 62 b false)
-    (auto-taillight 63 b false) ; taillight on from power on
-    (brake-light-mode 64 i 1) ; 0=off, 1=on while braking, 2=blink while braking
-    (eco-om 65 f 1.0)
-    (drive-om 66 f 1.0)
-    (sport-om 67 f 1.0)
-    (secret-eco-om 68 f 1.0)
-    (secret-drive-om 69 f 1.0)
-    (secret-sport-om 70 f 1.0)
-    (apply-om 71 b false)
-    (bms-soc-enable 73 b false) ; battery % from a VESC BMS when one reports
-    (cruise-enabled 74 b false)
-    (cruise-delay 75 f 5.0) ; seconds of steady speed to activate
-    (cruise-deviation 76 f 1.0) ; km/h window counted as "steady"
-    (cruise-min-speed 82 f 5.0) ; km/h - cruise can only activate at or above this
-    (cruise-max-speed 83 f 35.0) ; km/h - cruise can only activate at or below this
-    (secret-exit-on-lock 77 b false) ; locking drops back to normal modes
-    (light-offset-thr 78 f 0.0)
-    (light-offset-brk 79 f 0.0)
-    (light-gain-thr 80 f 1.0)
-    (light-gain-brk 81 f 1.0)
-    (app-pin 84 i 0)
-    (taillight-brightness 94 f 0.4) ; tail light duty, 0-1
-    (app-enable 85 b false)
-    (power-pin 88 i 0) ; dashboard supply switch: 0 off, 1 ADC1, 2 ADC2
-    (cruise-allow 93 b false) ; master switch - without it nothing can turn cruise on
-    (profile-change-beep 99 b true)
-    (power-on-beep 100 b true)
-    (power-off-beep 101 b true)
-    (lock-beep 102 b true)
-    (unlock-beep 103 b true)
-    (locked-button-beep 104 b true)
-    (cruise-start-beep 105 b true)
-    (cruise-stop-beep 106 b true)
-    (cruise-toggle-beep 107 b true)
-    (horn-beep 108 b true)
-    (find-beep 109 b true)
-    (normal-cruise-allow 113 b true)
-    (alarm-beep 110 b true)
+; Each wire group owns its settings in transmission order. First group is local only.
+; Row: name, EEPROM slot, typed default, optional standalone V2 slot.
+; The default literal determines storage type: boolean, decimal float, or integer.
+(def setting-schema '(
+    (internal
+        (ver-code 0 0)
+        (model 37 2)
+        (cruise-enabled 74 false)
+    )
+    (misc
+        (light-on-boot 55 false)
+        (button-speed-kmh 56 0.1)
+        (use-mph 61 false) ; dash shows mph instead of km/h
+        (bms-soc-enable 73 false) ; battery % from a VESC BMS when one reports
+        (secret-exit-on-lock 77 false) ; locking drops back to normal modes
+        (light-offset-thr 78 0.0)
+        (light-gain-thr 80 1.0)
+        (light-offset-brk 79 0.0)
+        (light-gain-brk 81 1.0)
+        (app-pin 84 0)
+        (power-pin 88 0) ; dashboard supply switch: 0 off, 1 ADC1, 2 ADC2
+        (head-off-lock 96 false)
+    )
+    (general
+        (software-adc 1 true) ; ADC1 / throttle from the dashboard
+        (software-adc2 87 true) ; ADC2 / brake from the dashboard
+        (show-batt-in-idle 6 false) ; show idle-display instead of speed at idle, normal modes
+        (show-batt-idle-secret 58 false) ; same but in secret modes
+        (min-speed-kmh 7 1.0)
+        (app-enable 85 false)
+        (idle-display 92 0) ; 0 battery %, 1 battery V, 2 controller C, 3 motor C
+    )
+    (temps
+        (temp-warning-motor 4 80.0) ; temperature warning for motor in degree celsius
+        (temp-warning-fet 5 80.0) ; temperature warning for fet in degree celsius
+        (bms-temp-hi 97 50.0) ; pack too hot, from the BMS cell sensors
+        (bms-temp-lo 98 0.0) ; pack too cold to charge or pull hard
+    )
+    (modes
+        (eco-speed-kmh 12 7.0)
+        (eco-current 13 0.6)
+        (eco-watts 14 400.0)
+        (eco-fw 15 0.0)
+        (drive-speed-kmh 16 17.0)
+        (drive-current 17 0.7)
+        (drive-watts 18 500.0)
+        (drive-fw 19 0.0)
+        (sport-speed-kmh 20 22.0)
+        (sport-current 21 1.0)
+        (sport-watts 22 700.0)
+        (sport-fw 23 0.0)
+        (boot-mode 57 1) ; speed mode applied at boot (1=drive, 2=eco, 4=sport)
+        (eco-om 65 1.0)
+        (drive-om 66 1.0)
+        (sport-om 67 1.0)
+    )
+    (secret
+        (secret-enabled 24 true)
+        (secret-eco-speed-kmh 25 27.0)
+        (secret-eco-current 26 1.0)
+        (secret-eco-watts 27 1000.0)
+        (secret-eco-fw 28 0.0)
+        (secret-drive-speed-kmh 29 47.0)
+        (secret-drive-current 30 1.0)
+        (secret-drive-watts 31 1500.0)
+        (secret-drive-fw 32 0.0)
+        (secret-sport-speed-kmh 33 1000.0)
+        (secret-sport-current 34 1.0)
+        (secret-sport-watts 35 2000.0)
+        (secret-sport-fw 36 10.0)
+        (secret-eco-om 68 1.0)
+        (secret-drive-om 69 1.0)
+        (secret-sport-om 70 1.0)
+    )
+    (apply
+        (apply-speed 38 true)
+        (apply-current 39 true)
+        (apply-watts 40 true)
+        (apply-fw 41 true)
+        (apply-om 71 false)
+    )
+    (gesture
+        (secret-presses 42 1)
+        (secret-combo 43 0)
+        (secret-requires-lock 44 false) ; secret gesture only works while locked
+        (lock-presses 45 2)
+        (lock-combo 46 1)
+        (mode-presses 51 2)
+        (mode-combo 52 3)
+        (mode-requires-lock 59 false)
+        (light-presses 53 1)
+        (light-combo 54 3)
+        (light-requires-lock 60 false)
+        (secret-off-presses 89 3) ; a gesture that only ever leaves secret, never enters
+        (secret-off-combo 90 3)
+        (secret-off-requires-lock 91 false)
+    )
+    (rear
+        (rear-light-enable 62 false)
+        (auto-taillight 63 false) ; taillight on from power on
+        (brake-light-mode 64 1) ; 0=off, 1=on while braking, 2=blink while braking
+        (taillight-brightness 94 0.4) ; tail light duty, 0-1
+        (tail-off-lock 95 false)
+    )
+    (cruise
+        (cruise-allow 93 false) ; master switch - without it nothing can turn cruise on
+        (cruise-delay 75 5.0) ; seconds of steady speed to activate
+        (cruise-deviation 76 1.0) ; km/h window counted as "steady"
+        (cruise-min-speed 82 5.0) ; km/h - cruise can only activate at or above this
+        (cruise-max-speed 83 35.0) ; km/h - cruise can only activate at or below this
+    )
+    (alarm
+        (alarm-tone 8 true)
+        (alarm-speed-threshold 9 0.5) ; speed in km/h to trigger alarm
+        (alarm-gyro-threshold 10 10.0) ; change in degree/s to trigger alarm
+        (alarm-voltage 11 24.0) ; voltage for alarm sound, higher = louder
+    )
+    (entry
+        (secret-entry-kmh 117 0.0 3)
+    )
+    (identity
+        (ids0 2 0 114)
+        (ids1 3 0 115)
+        (ids2 47 0 116)
+        (ids3 48 0 117)
+        (ids4 49 0 118)
+        (ids5 50 0 119)
+        (ids6 86 0 120)
+        (id-drv 125 1792 121)
+        (id-ble 126 1792 122)
+        (id-bms 123 1792)
+        (id-ext 124 1792)
+    )
+    (flasher
+        (flash-code 127 0) ; bit 0 enable, groups of six per count, rates 2/1/3 Hz
+    )
+    (commutation
+        (bldc-shortcut 118 false 47)
+        (drive-presses 120 4 49)
+        (drive-combo 121 3 50)
+        (drive-locked 122 false 86)
+    )
+    (taps
+        (profile-taps 116 0 2)
+    )
+    (start
+        (secret-start-kmh 115 1.0 111)
+    )
+    (normal
+        (normal-cruise-allow 113 true)
+    )
+    (ramp
+        (legal-ramp-seconds 114 1.0 112)
+    )
+    (sound
+        (profile-change-beep 99 true)
+    )
+    (beeps
+        (power-on-beep 100 true)
+        (power-off-beep 101 true)
+        (lock-beep 102 true)
+        (unlock-beep 103 true)
+        (locked-button-beep 104 true)
+        (cruise-start-beep 105 true)
+        (cruise-stop-beep 106 true)
+        (cruise-toggle-beep 107 true)
+        (horn-beep 108 true)
+        (find-beep 109 true)
+        (alarm-beep 110 true)
+    )
+    (display
+        (dash-intro 111 0 125)
+        (dash-options 112 0 126)
+    )
 ))
-
-; Each group is one line to and from the UI: the name it travels under, then its
-; settings in the order the UI packs and unpacks them. send-settings builds the
-; line from this, save-group writes one back, and load-settings walks it - so a
-; new setting is one name here and one row above, and nowhere else.
-; cruise-enabled is deliberately absent: it is the Control tab switch, written
-; when it is flipped rather than when settings are saved.
-(def setting-groups '(
-    (misc light-on-boot button-speed-kmh use-mph bms-soc-enable secret-exit-on-lock
-        light-offset-thr light-gain-thr light-offset-brk light-gain-brk app-pin power-pin
-        head-off-lock)
-    (general software-adc software-adc2 show-batt-in-idle show-batt-idle-secret
-        min-speed-kmh app-enable idle-display)
-    (temps temp-warning-motor temp-warning-fet bms-temp-hi bms-temp-lo)
-    (modes eco-speed-kmh eco-current eco-watts eco-fw
-        drive-speed-kmh drive-current drive-watts drive-fw
-        sport-speed-kmh sport-current sport-watts sport-fw
-        boot-mode eco-om drive-om sport-om)
-    (secret secret-enabled
-        secret-eco-speed-kmh secret-eco-current secret-eco-watts secret-eco-fw
-        secret-drive-speed-kmh secret-drive-current secret-drive-watts secret-drive-fw
-        secret-sport-speed-kmh secret-sport-current secret-sport-watts secret-sport-fw
-        secret-eco-om secret-drive-om secret-sport-om)
-    (apply apply-speed apply-current apply-watts apply-fw apply-om)
-    (gesture secret-presses secret-combo secret-requires-lock
-        lock-presses lock-combo
-        mode-presses mode-combo mode-requires-lock
-        light-presses light-combo light-requires-lock
-        secret-off-presses secret-off-combo secret-off-requires-lock)
-    (rear rear-light-enable auto-taillight brake-light-mode taillight-brightness
-        tail-off-lock)
-    (cruise cruise-allow cruise-delay cruise-deviation cruise-min-speed cruise-max-speed)
-    (alarm alarm-tone alarm-speed-threshold alarm-gyro-threshold alarm-voltage)
-    (entry secret-entry-kmh)
-    (identity ids0 ids1 ids2 ids3 ids4 ids5 ids6 id-drv id-ble id-bms id-ext)
-    (flasher flash-code)
-    (commutation bldc-shortcut drive-presses drive-combo drive-locked)
-    (taps profile-taps)
-    (start secret-start-kmh)
-    (normal normal-cruise-allow)
-    (ramp legal-ramp-seconds)
-    (sound profile-change-beep)
-    (beeps power-on-beep power-off-beep lock-beep unlock-beep locked-button-beep cruise-start-beep cruise-stop-beep cruise-toggle-beep horn-beep find-beep alarm-beep)
-))
+(def setting-groups (cdr setting-schema))
 
 ; stored in km/h, kept at runtime in m/s or under another name - load-settings
 ; converts these by hand instead of copying them straight across
@@ -282,17 +282,23 @@
     (setq motor-slot (if v2-layout 48 119))
 })
 
-(defun setting-row (name)
-    (let ((d (assoc setting-defs name)))
-        (if (and v2-layout (> (length d) 3))
-            (if (eq name 'legal-ramp-seconds) '(112 f 0.0)
-                (cons (ix d 3) (cdr d)))
-            d)))
+(defunret setting-row (name)
+    (loopforeach group setting-schema {
+        (var d (assoc (cdr group) name))
+        (if d (return
+            (if (and v2-layout (> (length d) 2))
+                (if (eq name 'legal-ramp-seconds) '(112 0.0)
+                    (cons (ix d 2) (cdr d))) d)))
+    }))
+
+(defun setting-type (d)
+    (let ((ty (type-of (second d))))
+        (cond ((eq ty (type-of 0.0)) 'f) ((eq ty (type-of 0)) 'i) (t 'b))))
 
 (defun read-setting (name)
     {
         (var d (setting-row name))
-        (var ty (second d))
+        (var ty (setting-type d))
         (var v (if (eq ty 'f) (eeprom-read-f (first d)) (eeprom-read-i (first d))))
         (if (not v) 'unset (if (eq ty 'b) (!= v 0) v))
     }
@@ -309,9 +315,9 @@
     {
         (var d (setting-row name))
         (var addr (first d))
-        (var ty (second d))
+        (var ty (setting-type d))
         (var new (if (eq ty 'b) (if val 1 0) val))
-        (var dflt (let ((x (ix d 2))) (if (eq ty 'b) (if x 1 0) x)))
+        (var dflt (let ((x (second d))) (if (eq ty 'b) (if x 1 0) x)))
         (var cur (if (eq ty 'f) (eeprom-read-f addr) (eeprom-read-i addr)))
         ; An empty slot already reads back as its table default, so storing that
         ; default into it changes nothing and costs a flash write. On a unit
@@ -340,10 +346,10 @@
         ; repeat itself
         (write-setting 'ver-code settings-version)
         (write-setting 'model 2)
-        (loopforeach s setting-defs
+        (loopforeach group setting-schema (loopforeach s (cdr group)
             (let ((n (ix s 0)))
                 (if (not (member n '(model ver-code)))
-                    (write-setting n (ix s 3)))))
+                    (write-setting n (ix s 2))))))
     }
 )
 
@@ -367,9 +373,10 @@
         ; the group table. The ones below are the exceptions: stored in km/h and
         ; kept in m/s, or under a different name.
         (loopforeach g setting-groups
-            (loopforeach n (cdr g)
+            (loopforeach row (cdr g) {
+                (var n (first row))
                 (if (not (member n speed-settings))
-                    (set n (let ((v (read-setting n))) (if (eq v 'unset) (if (and v2-layout (eq n 'legal-ramp-seconds)) 0.0 (eval n)) v))))))
+                    (set n (let ((v (read-setting n))) (if (eq v 'unset) (if (and v2-layout (eq n 'legal-ramp-seconds)) 0.0 (eval n)) v)))) }))
         ; The optional raw brake threshold was added after the initial FW 7.00.
         (setq brake-start-known (eq (first (trap (conf-get 'adc-v2-start))) 'exit-ok))
         (setq flash-step -1)
@@ -499,7 +506,7 @@
         (var i 0)
         (loopforeach n (assoc setting-groups g)
             {
-                (if (< i (length vals)) (write-setting n (ix vals i)))
+                (if (< i (length vals)) (write-setting (first n) (ix vals i)))
                 (setq i (+ i 1))
             }
         )
@@ -683,15 +690,15 @@
 ; ones below that divide by it
 (defun setting-def (n)
     (let ((v (if use-defaults 'unset (read-setting n))))
-        (if (eq v 'unset) (ix (setting-row n) 2) v))
+        (if (eq v 'unset) (second (setting-row n)) v))
 )
 
 (defun setting-str (n)
-    (let ((d (assoc setting-defs n)) (v (setting-def n)))
+    (let ((ty (setting-type (setting-row n))) (v (setting-def n)))
         {
             (cond
-                ((eq (second d) 'b) (if v "true" "false"))
-                ((eq (second d) 'f) (str-from-n v "%.3f"))
+                ((eq ty 'b) (if v "true" "false"))
+                ((eq ty 'f) (str-from-n v "%.3f"))
                 (t (str-from-n v "%d"))
             )
         }
@@ -705,7 +712,7 @@
         {
             (var line (to-str (first g)))
             (loopforeach n (cdr g)
-                (setq line (str-merge line " " (setting-str n))))
+                (setq line (str-merge line " " (setting-str (first n)))))
             (send-data line)
             (sleep 0.05)
         }
@@ -2635,15 +2642,15 @@
 
 ; Initialize the named settings from the same defaults used by reset and AppUi.
 ; The speed aliases above have their own runtime units.
-(loopforeach row setting-defs
-    (let ((name (first row)) (value (ix row 3)))
+(loopforeach group setting-schema (loopforeach row (cdr group)
+    (let ((name (first row)) (value (ix row 2)))
         (if (not (or (eq name 'ver-code) (member name speed-settings)))
             (eval (list 'def name
                 (if (member name '(temp-warning-motor temp-warning-fet bms-temp-hi bms-temp-lo
                                    alarm-gyro-threshold alarm-voltage eco-watts eco-fw drive-watts drive-fw
                                    sport-watts sport-fw secret-eco-watts secret-eco-fw secret-drive-watts
                                    secret-drive-fw secret-sport-watts secret-sport-fw))
-                    (to-i value) value))))))
+                    (to-i value) value)))))))
 
 ; Without an image the firmware reparses the whole script on every boot, and it
 ; rewrites the const heap from the same base pointer each time - the second boot
