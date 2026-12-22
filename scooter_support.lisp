@@ -45,7 +45,7 @@
     (4 rx-pre speedmode calib-slots)
     (-1 flash-step tap-key gyro-src)
     (1 min-speed secret-start-speed rx-o)
-    (false flash-at last-app-error v2-layout last-button-state app-trace music-time music-data ramp-ready lamp-sent)
+    (false flash-enabled flash-at last-app-error v2-layout last-button-state app-trace music-time music-data ramp-ready lamp-sent)
     (true entry-click-ok entry-hold-ok lever-armed cruise-blocked)
     (0 last-alarm-code drive-tick drive-notice drive-notice-time slip-time
         rx-sub tx-hdr-sum press-time presses alarm alarm-time feedback
@@ -101,7 +101,7 @@
     (id-ble 126 i 1792 122)
     (id-bms 123 i 1792)
     (id-ext 124 i 1792)
-    (flash-enabled 127 b false)
+    (flash-code 127 i 0) ; bit 0 enable, groups of six per count, rates 2/1/3 Hz
     (bldc-shortcut 118 b false 47)
     (drive-presses 120 i 4 49)
     (drive-combo 121 i 3 50)
@@ -236,7 +236,7 @@
     (alarm alarm-tone alarm-speed-threshold alarm-gyro-threshold alarm-voltage)
     (entry secret-entry-kmh)
     (identity ids0 ids1 ids2 ids3 ids4 ids5 ids6 id-drv id-ble id-bms id-ext)
-    (flasher flash-enabled)
+    (flasher flash-code)
     (commutation bldc-shortcut drive-presses drive-combo drive-locked)
     (taps profile-taps)
     (start secret-start-kmh)
@@ -374,6 +374,7 @@
         (setq brake-start-known (eq (first (trap (conf-get 'adc-v2-start))) 'exit-ok))
         (setq flash-step -1)
         (setq flash-at nil)
+        (setq flash-enabled (and (>= flash-code 0) (< flash-code 30) (= (bitwise-and flash-code 1) 1)))
         (setq profile-taps (to-i profile-taps))
         (reset-profile-taps)
         ; An unrelated EEPROM value must describe 2-4 single controls to be usable.
@@ -1244,13 +1245,8 @@
 )
 
 (defun idle-value ()
-    (cond
-        ((= idle-display 1) (rnd cur-vin))
-        ((= idle-display 2) (rnd cur-fet-max))
-        ((= idle-display 3) (rnd cur-mot-max))
-        (t (rnd cur-batt))
-    )
-)
+    (rnd (match (to-i idle-display)
+        (1 cur-vin) (2 cur-fet-max) (3 cur-mot-max) (_ cur-batt))))
 
 (defun build-dash-frame () ; contents of the 0x64 reply
     {
@@ -1366,7 +1362,7 @@
 )
 
 (defun app-word (buf idx) ; register pair out of a byte string, little endian
-    (+ (bufget-u8 buf (* idx 2)) (shl (bufget-u8 buf (+ (* idx 2) 1)) 8))
+    (bufget-u16 buf (* idx 2) 'little-endian)
 )
 
 ; Anything shown as a whole number came from a float, and to-i drops the
@@ -1549,13 +1545,10 @@
         (looprange i 0 (/ n 2) {
             (var w (if bms (xm-bms-word (+ reg i))
                        (if xm (xm-word (+ reg i)) (nb-word (+ reg i)))))
-            (var lo (bitwise-and w 0xFF))
-            (var hi (bitwise-and (shr w 8) 0xFF))
             (bufset-u16 buf (+ p (* i 2)) w 'little-endian)
-            (setq crc (+ crc lo hi))
+            (setq crc (+ crc (bitwise-and w 255) (bitwise-and (shr w 8) 255)))
         })
-        (setq crc (bitwise-xor crc 0xFFFF))
-        (bufset-u16 buf (+ p n) crc 'little-endian)
+        (bufset-u16 buf (+ p n) (bitwise-xor crc 0xFFFF) 'little-endian)
     }
 )
 
@@ -1571,7 +1564,7 @@
     (+ (if (= speedmode 2) 1 0) (if lock 2 0) (if (> alarm 0) 4 0) 2048)
 )
 
-(defun app-workmode () (cond ((= speedmode 2) 1) ((= speedmode 4) 2) (t 0)))
+(defun app-workmode () (match (to-i speedmode) (2 1) (4 2) (_ 0)))
 
 ; Writes shared by both protocols. Speed limits are acknowledged but never
 ; applied - the app must not silently overwrite the configured profiles.
@@ -1653,7 +1646,7 @@
         (match (to-i reg)
             (0x1a (if (= model 1) app-ver id-drv))
             (0x75 (app-workmode))
-            (0x7b (cond ((= speedmode 1) 1) ((= speedmode 4) 2) (t 0))) ; shows the speed mode
+            (0x7b (match (to-i speedmode) (1 1) (4 2) (_ 0))) ; shows the speed mode
             (0x77 (if unlock 1 0))
             (0x76 (if light 1 0))
             (0x7c (if (and (cruise-available) cruise-enabled) 1 0))
@@ -1774,7 +1767,7 @@
         (0x33 (app-amp-ca))
         (0x34 (app-volt-cv))
         (0x35 (let ((tc (bitwise-and (+ (rnd cur-fet) 20) 0xFF))) ; both sensors +20
-                          (+ tc (shl tc 8))))
+                          (* 257 tc)))
         (0x3b cur-soh) ; health
         ; the block holds fifteen cells and a pack that has fewer leaves the rest
         ; at zero - so report as many as the VESC is configured for, not ten
@@ -1810,7 +1803,7 @@
                     (if app-trace (print (list dev cmd reg n)))
                     (if (and (> n 0) (!= dev 0x22))
                         (app-write reg (if (> n 1) ; one byte for a control, two for a value
-                            (+ (bufget-u8 uart-buf p) (shl (bufget-u8 uart-buf (+ p 1)) 8))
+                            (bufget-u16 uart-buf p 'little-endian)
                             (bufget-u8 uart-buf p)
                         ))
                     )
@@ -1866,8 +1859,7 @@
         (uart-read-bytes uart-buf (+ len rx-pre 2) 0) ; overwrites the header
         (var crc len)
         (looprange i 0 (+ len rx-pre) (setq crc (+ crc (bufget-u8 uart-buf i))))
-        (if (= (+ (bufget-u8 uart-buf (+ len rx-pre))
-                  (shl (bufget-u8 uart-buf (+ len rx-pre 1)) 8))
+        (if (= (bufget-u16 uart-buf (+ len rx-pre) 'little-endian)
                (bitwise-xor crc 0xFFFF))
             len
             nil
@@ -1943,7 +1935,6 @@
 ; Six alternating edges. Start from neutral and count on release only.
 ; The normal light setting is never overwritten by the pulse.
 (defun flash-sample (mask) {
-    (if (and flash-at (>= (secs-since flash-at) 0.25)) (setq flash-at nil))
     (if (or (< mask 0) (> mask 1) (and (> flash-step 0) (> (secs-since flash-edge) 0.45)))
         (setq flash-step -1))
     (if (and (>= mask 0) (<= mask 1) (!= mask (bitwise-and flash-step 1))) {
@@ -1953,9 +1944,15 @@
     })
 })
 
+; Phase follows elapsed time, not the number of dash replies.
 (defun lamp-on ()
-    (if (and flash-at (< (secs-since flash-at) 0.25) flash-enabled
-             (not lock) (not off) (eq calib-stage 'idle)) (not light) light))
+    (if flash-at
+        (let ((phase (to-i (* (secs-since flash-at) (ix '(4 2 6) (mod (shr flash-code 1) 3))))))
+            (if (and (not off) (not lock) (eq calib-stage 'idle)
+                     (< phase (+ 1 (* 2 (to-i (/ flash-code 6))))))
+                (if (= (mod phase 2) 0) (not light) light)
+                { (setq flash-at nil) light }))
+        light))
 
 (defun reset-profile-taps () { (setq tap-left 0) (setq tap-key -1) })
 

@@ -719,6 +719,11 @@ Item {
         queueCode("(save-group '" + name + " (list " + vals.join(" ") + "))")
     }
 
+    // Slot 127 keeps the original off/on encoding for a single 2 Hz flash.
+    function flashCode() {
+        return flashCount.currentIndex * 6 + [2, 0, 4][flashRate.currentIndex] + (flashEnabled.checked ? 1 : 0)
+    }
+
     function boolAtom(box) {
         return box.checked ? "true" : "false"
     }
@@ -1082,7 +1087,7 @@ Item {
 
         saveGroup("start", [Math.max(0, readSpeed(secretStartSpeed, 1))])
         saveGroup("entry", [Math.max(0, readSpeed(secretEntrySpeed, 1))])
-        saveGroup("flasher", [boolAtom(flashEnabled)])
+        saveGroup("flasher", [flashCode()])
         saveGroup("commutation", [drivePresses.currentIndex > 0 ? "true" : "false",
             drivePresses.currentIndex > 0 ? drivePresses.currentIndex - 1 : 4,
             comboFromBoxes(driveBrake, driveThrottle), boolAtom(driveLocked)])
@@ -1212,7 +1217,11 @@ Item {
             appEnable.checked = parseBoolToken(parts[6])
             idleDisplay.currentIndex = Number.parseInt(parts[7]) || 0
         } else if (parts[0] === "flasher") {
-            flashEnabled.checked = parseBoolToken(parts[1])
+            var pattern = parts[1] === "true" ? 1 : Number(parts[1])
+            if (!(pattern >= 0 && pattern < 30 && pattern === Math.floor(pattern))) pattern = 0
+            flashEnabled.checked = !!(pattern & 1)
+            flashCount.currentIndex = Math.floor(pattern / 6)
+            flashRate.currentIndex = [1, 0, 2][(pattern >> 1) % 3]
         } else if (parts[0] === "commutation") {
             const n = parts.length > 2 ? Number(parts[2]) : 4
             drivePresses.currentIndex = parseBoolToken(parts[1]) && n >= 0 && n <= 5 ? 1 + n : 0
@@ -3128,10 +3137,32 @@ Item {
                                         checked: false
                                         onToggled: root.markDirty()
                                     }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        enabled: flashEnabled.checked
+                                        Label { text: "Flashes"; Layout.fillWidth: true }
+                                        ComboBox {
+                                            id: flashCount
+                                            objectName: "flashCount"
+                                            model: ["1", "2", "3", "4", "5"]
+                                            Layout.preferredWidth: 80
+                                            onActivated: root.markDirty()
+                                        }
+                                        Label { text: "Rate"; Layout.fillWidth: true }
+                                        ComboBox {
+                                            id: flashRate
+                                            objectName: "flashRate"
+                                            model: ["1 Hz", "2 Hz", "3 Hz"]
+                                            currentIndex: 1
+                                            Layout.preferredWidth: 105
+                                            onActivated: root.markDirty()
+                                        }
+                                    }
                                     Label {
                                         Layout.fillWidth: true
                                         wrapMode: Text.WordWrap
-                                        text: "Tap and release the brake three times, with no throttle or button. The headlight changes once for 0.25 s, then returns to its previous setting."
+                                        text: "Tap and release the brake three times without throttle or button. Each flash reverses the headlight for " +
+                                              Math.round(500 / (flashRate.currentIndex + 1)) + " ms. A lit headlight goes briefly dark."
                                     }
                                     Label {
                                         visible: flashEnabled.checked && (root.packTaps() & 63) === 9

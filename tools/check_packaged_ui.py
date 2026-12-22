@@ -102,7 +102,14 @@ Item {
                 dashboard.applySettingsLine("flasher true")
                 if (!flash.checked || dashboard.cfgExport().indexOf("flasher true") < 0)
                     throw new Error("Flash backup")
+                if (dashboard.flashCode() !== 1) throw new Error("Old flash settings")
+                for (let code = 0; code < 30; ++code) {
+                    dashboard.applySettingsLine("flasher " + code)
+                    if (dashboard.flashCode() !== code || flash.checked !== !!(code & 1))
+                        throw new Error("Flash pattern " + code)
+                }
                 dashboard.applySettingsLine("flasher false")
+                if (dashboard.flashCode() !== 0) throw new Error("Old flash off")
                 const words = dashboard.packIdentity("ABCDEFGHIJKLMN", ["1.8.7", "1.1.4", "1.5.5", "0.0.0"])
                 if (words.length !== 11 || words[0] !== 16961 || words[7] !== 391 ||
                     dashboard.unpackIdentity(words)[0] !== "ABCDEFGHIJKLMN")

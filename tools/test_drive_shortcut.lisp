@@ -138,7 +138,7 @@
 (expect (and (= app-pend 0x3d) (= app-pend2 0x3e)) 'separate-destinations)
 (setq app-pend nil) (setq app-pend2 nil)
 (expect (not flash-enabled) 'flash-default-off)
-(save-group 'flasher '(true))
+(save-group 'flasher '(1))
 (load-settings)
 (setq model 0)
 (expect (and flash-enabled (= (eeprom-read-i 127) 1)) 'flash-persist)
@@ -159,6 +159,27 @@
     (brake-tap) (edge 2 700) (edge 0 700) (brake-tap) (brake-tap)
     (expect (not flash-at) 'throttle-interrupts)
 })
+; Sample the middle of every half-cycle for both initial lamp states.
+(looprange code 0 30 {
+    (save-group 'flasher (list code))
+    (load-settings)
+    (expect (eq flash-enabled (= (mod code 2) 1)) 'flash-enable)
+    (if flash-enabled (loopforeach initial '(nil t) {
+        (setq light initial)
+        (edge 0 6000) (brake-tap) (brake-tap) (brake-tap)
+        (var base clock)
+        (var hz (match (mod code 6) (1 2) (3 1) (_ 3)))
+        (var count (+ 1 (to-i (/ code 6))))
+        (looprange i 0 (* count 2) {
+            (setq clock (+ base (/ (* (+ i 0.5) 5000.0) hz)))
+            (expect (eq (lamp-on) (if (= (mod i 2) 0) (not initial) initial)) 'pattern)
+        })
+        (expect (and (not flash-at) (eq light initial)) 'pattern-end)
+    }))
+})
+(save-group 'flasher '(1))
+(load-settings)
+(setq light nil)
 (setq last-rx clock)
 (looprange direction 0 2 {
     (setq hardware-mode 2) (setq hardware-dir direction)

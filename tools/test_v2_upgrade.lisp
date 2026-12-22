@@ -29,7 +29,7 @@
 (select-layout) (resume-drive) (load-settings)
 (expect (eq storage after-first) 'repeat-boot)
 (save-group 'commutation '(true 3 2 false))
-(save-group 'flasher '(true))
+(save-group 'flasher '(1))
 (save-group 'taps '(9))
 (save-group 'entry '(4.0))
 (expect (drive-mark 19762) 'write-marker)
