@@ -11,7 +11,7 @@ everything.
 import re
 import sys
 
-REPO = "https://github.com/lucidnx/Scooter_Dashboard_Support"
+REPO = "https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support"
 
 # VESC Tool's renderer applies emphasis to the source text before it works out
 # what is a link, and it honours no backslash escape. So an underscore is lost
@@ -111,6 +111,8 @@ def add_link(src):
 
 def main():
     src = open(sys.argv[1]).read()
+    src = src.replace("](docs/", "](" + REPO + "/blob/main/docs/")
+    src = src.replace("](screenshots/", "](" + REPO + "/blob/main/screenshots/")
     dst = encode_link_targets(add_link(code_bare_urls(strip_images(src))))
     open(sys.argv[2], "w").write(dst)
     print(f"pkg_readme: {len(src)} -> {len(dst)} bytes, "

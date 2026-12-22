@@ -1,38 +1,97 @@
 # Scooter Dashboard Support
 
-For VESC-based controllers. Connect a Xiaomi or Ninebot dashboard to a VESC
-controller. Speed modes, secret modes, lock with alarm, fully remappable
-button/lever gestures, cruise control, rear light,
-BMS support and a live remote-control dashboard - all configured from a phone-friendly UI
-and stored on the ESC.
+Use a Xiaomi or Ninebot dashboard with a VESC controller. The package connects the dashboard over UART and adds a live control panel, ride profiles, button gestures and diagnostics to VESC Tool.
 
-<!-- Two cells, not a rowspan across three rows: GitHub pads every table cell,
-     so three stacked cells stand taller than the one beside them and the columns
-     drift apart. The nine settings shots are one cell broken by <br>, which puts
-     their rows on image height alone. Every shot shares an aspect ratio, so three
-     rows of 120 come to the same height as one shot at 360. Keep that 3:1 or the
-     columns stop ending level. Do not chase the last of the column width either:
-     at 420 + 3x140 the three no longer fit the cell and wrap one to a line, which
-     is why the settings cell also carries nowrap. That is what makes the newlines
-     between the tags safe: they render as the gaps between shots without ever
-     costing a wrap -->
+**[Download 1.8-pre.5 · one VESC package](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/download/1.8-pre.5/Scooter-Dashboard-1.8-pre.5.vescpkg)** · [Release notes](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/releases/tag/1.8-pre.5) · [Matching source](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/tree/1.8-pre.5) · [Automated checks](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/actions/runs/51072511935)
+
+> [!IMPORTANT]
+> This guide covers the experimental **1.8-pre.5** build. The default branch has different code. Use the linked package to get the features shown here. Version 1.7 has reported issues. The new playback and SHU changes still need testing on hardware.
+
+[Install](#installation) · [Upgrade](#upgrading) · [App UI](#app-ui) · [Music](#music) · [SHU](#shu-diagnostics) · [Troubleshooting](#troubleshooting)
 
 <table>
-<tr>
-<td valign="top"><img src="screenshots/control.jpg" alt="Control" width="360"></td>
-<td valign="top" nowrap>
-<img src="screenshots/general1.jpg" alt="General" width="120">
-<img src="screenshots/general2.jpg" alt="Lights" width="120">
-<img src="screenshots/general3.jpg" alt="Gestures" width="120"><br>
-<img src="screenshots/modes1.jpg" alt="Parameters" width="120">
-<img src="screenshots/modes2.jpg" alt="Normal and secret modes" width="120">
-<img src="screenshots/setup1.jpg" alt="Model and throttle" width="120"><br>
-<img src="screenshots/setup2.jpg" alt="Temperatures" width="120">
-<img src="screenshots/setup3.jpg" alt="Cruise control" width="120">
-<img src="screenshots/setup4.jpg" alt="Backup and restore" width="120">
-</td>
-</tr>
+<tr><td align="center"><b>Control</b><br><img src="screenshots/pre5/control.png" width="285" alt="Live speed, power and battery"></td><td align="center"><b>Gestures</b><br><img src="screenshots/pre5/gestures.png" width="285" alt="Headlight flash and motor switch"></td><td align="center"><b>Music</b><br><img src="screenshots/pre5/music.png" width="285" alt="Demo score and playback controls"></td></tr>
 </table>
+
+*The eight screenshots in this guide come from the packaged QML rendered in Qt with simulated controller data. Values illustrate the interface. They are not factory specifications or recommended motor settings.*
+
+## Installation
+
+The package targets **VESC firmware 7.00**. Supported dashboard families are Ninebot Max G30, Max G2 and Xiaomi M365, 1S, Essential and PRO 2. For G30D and G30LD select **G30**.
+
+1. Secure the scooter with the driven wheel clear. Save the motor and app configuration in VESC Tool. Review the [controller settings and wiring diagrams](docs/hardware.md) before connecting the dashboard.
+2. On the dashboard controller select **ADC** and **Current No Reverse Brake ADC2**. Check both lever mappings. For a second controller follow the CAN and **No App** settings in the hardware guide.
+3. In **VESC Tool → VESC Packages → Load Custom**, select the downloaded `.vescpkg`. Install on each controller using CAN forwarding as needed.
+4. Open **App UI → ⚙ → Setup**. Choose the dashboard model on the wired controller and **Slave** on the others. Choosing a model loads its defaults. Review both Software ADC switches and press **Save**.
+5. Check the Lisp console for image-save errors before restarting. Verify neutral inputs, brake response, direction, mode limits and cruise cancellation on the stand.
+
+## Upgrading
+
+For a direct upgrade from **standalone G30-ID V2** or **1.8-pre.2 through pre.4** on the same controller, install over the existing package. Keep the current model and skip Reset. V2 keeps its original EEPROM locations. Mixed layouts, V1 and damaged storage remain unverified.
+
+- **Before installation** use Setup → Export and keep a copy of the text. Record ID fields separately. The backup excludes the model and identity.
+- **After restarting** verify ID, start speed, profiles and gestures. To restore a profile, use Import, review the fields and press Save. Reset returns the controller to Slave.
+
+## App UI
+
+Open the gear on the live dashboard. The back arrow returns to Control. Use **Save** for edited settings. Control buttons act immediately.
+
+<table>
+<tr><td align="center"><b>General</b><br><img src="screenshots/pre5/general.png" width="285" alt="Startup and lighting settings"></td><td align="center"><b>Modes</b><br><img src="screenshots/pre5/modes.png" width="285" alt="Eco, Drive and Sport profiles"></td><td align="center"><b>Setup</b><br><img src="screenshots/pre5/setup.png" width="285" alt="Dashboard model and input calibration"></td></tr>
+<tr><td align="center"><b>el sus</b><br><img src="screenshots/pre5/advanced.png" width="285" alt="Sound and alarm preferences"></td><td align="center"><b>ID</b><br><img src="screenshots/pre5/id.png" width="285" alt="Empty serial and example versions"></td></tr>
+</table>
+
+| Where | What to check |
+| --- | --- |
+| **Control** | Speed, power, battery and trip data. Select Eco, Drive or Sport. Check lock and cruise status before touching the levers. |
+| **General** | Startup mode, kick-start threshold, throttle ramp, lighting and button combinations. |
+| **Modes** | Select which limits the package applies. Speed, current scaling, watts, field weakening and overmodulation have independent switches. |
+| **Setup** | Dashboard model, throttle and brake inputs, calibration, temperature warnings, optional outputs and profile backups. |
+| **el sus** | Enable individual sounds for power, lock, cruise, profile changes and alarms. |
+| **ID** | Configure app replies for the serial and DRV, BLE, BMS and BMS2 versions. Empty serial uses the controller-derived ID. The installed firmware stays unchanged. |
+
+[Full controls reference](docs/controls.md) · [Dashboard wiring](screenshots/wiring-dash.svg) · [Optional lighting and power circuits](docs/hardware.md#wiring)
+
+### Gestures
+
+**Lichthupe** is off by default. Tap and release the brake three times without throttle or button input. Keep each press and gap under 450 ms. The headlight changes once for 250 ms. A lit headlight goes briefly dark. Avoid a profile shortcut beginning with two brake taps.
+
+**FOC / BLDC** requires one controller with both modes configured. Switching also flips motor direction inversion. Leave it off unless both configurations have been checked. Choose Brake, Throttle, Locked and either Hold or one to five power-button taps. Hold requires a lever. Release both levers after the gesture. G30 code **81** signals BLDC and **82** signals FOC. Wait for neutral confirmation and check direction before use.
+
+[Drive status and interrupted switch recovery](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/blob/1.8-pre.5/DRIVE-DIAGNOSTICS.md)
+
+## Music
+
+Use **Music → Demo → Play** with one FOC controller, dashboard connected, unlocked, wheel stationary and both levers released. Playback energizes the motor. Keep the wheel clear and press Stop before touching it.
+
+The player checks current, duty and RPM before starting. During playback it tolerates changes in those readings while still checking measured wheel speed, inputs and faults. The controller checks for missing playback frames after 300 ms.
+
+| File | Conversion | Maximum |
+| --- | --- | --- |
+| MIDI | Highest active note, drums skipped, timing rounded to 40 ms | 60 s |
+| MP3 / WAV | Mono, 2.4 kHz, signed 8-bit. Use USB and expect limited fidelity and possible gaps. | 15 s |
+
+1. [Download music.py](https://github.com/KnowledgeMonkey/Scooter_Dashboard_Support/raw/refs/tags/1.8-pre.5/tools/music.py). Use Python with Tk. For MIDI run `py -m pip install mido`. For audio install FFmpeg on PATH.
+2. Run `py music.py`, choose a file and leave the clipboard dialog open.
+3. In **Music**, press **Paste**, then **Play**. The score is temporary and uses no EEPROM.
+
+## SHU diagnostics
+
+A G30 user confirmed that ScooterHacking Utility connects and shows the configured identity. The original dashboard handles BLE. The package does not rename its Bluetooth advertisement or change its security state.
+
+The bridge previously returned the selected mode's limit for two different reads. In pre.5, Ninebot register `0x73` reports the profile's Sport setting and `0x74` reports Eco in tenths of km/h. The [ES protocol table](https://wiki.scooterhacking.org/lib/exe/fetch.php?media=ninebot_es_scooter_protocol_918.pdf#page=10) distinguishes normal and limited speed. The mapping to G30 Tools still needs confirmation. Separate Drive and motor-start readings and writes through SHU remain unverified. Use Modes and General for changes.
+
+**To report an incorrect field**, park the scooter, enter `(setq app-trace t)` in the Lisp console, open Tools once and then enter `(setq app-trace nil)`. Repeat separately for a rename attempt. Include the SHU version and only the four-number rows showing destination, command, register and byte count. Leave out device identifiers, keys and full logs.
+
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| No drive after a switch | Release both levers and open **Check drive status**. Check kick-start speed and lock. Never clear a recovery marker or force output on. |
+| Music ends early | Try Demo over USB. Check wheel movement, neutral readings, dashboard connection and controller faults. |
+| App UI disappears or Bluetooth reads fail | These reports remain open. Check over USB and record the firmware version and Lisp errors before resetting anything. |
+| Image save fails | Stop testing and inspect `:info` before restarting. This build is close to the project’s Lisp storage limit. |
+| Unexpected dashboard fault number | Compare with the VESC fault list. The original dashboard may label the code differently. |
 
 ## ⚠️ Disclaimer
 
@@ -56,329 +115,6 @@ and contributors accept **no liability** for any damage, injury, or loss arising
 
 If you don't accept these terms, don't install it.
 
-## 🛠️ Functions
-
-One package for everything - the model is stored on the ESC and selected in the UI:
-
-- **G30** - Ninebot G30 dashboard
-- **M365/1S/PRO2** - Xiaomi M365, 1S, Essential and PRO 2 dashboards
-- **G2** - Ninebot Max G2 dashboard. **Untested** - no G2 hardware has run it yet
-- **Slave** - secondary ESC in a dual setup, only runs the CAN code server
-
-### 🛞 Speed modes
-- Three modes (Eco / Drive / Sport) plus three **secret** modes, each with its own speed,
-  current, watts, field weakening and overmodulation
-- **Current %** is a percentage of your Motor Current Max, capped at 100%; **Overmodulation**
-  is floored at 1.0, so neither can overdrive the motor
-- **Parameters** switches at the top of Modes decide which of the five the package writes
-  at all. One switch covers normal and secret together, and anything switched off is left
-  exactly as VESC has it - so you can keep your own field weakening setup
-- Selectable startup mode, restored every time the dashboard is switched on
-- The el sus tab has saved switches for profile changes, power on/off, lock/unlock, locked button presses, cruise start/stop/switching, the G2 horn, Find My Scooter and alarm beeps. Alarm Siren separately controls the motor tone. These switches cover sounds requested by this package; sounds produced independently by dashboard firmware are unchanged.
-
-### 🎛️ Gestures
-Lock, mode switching, headlight, secret mode and leaving secret mode are fully remappable:
-
-- **Lever combination** - any mix of Brake / Throttle to hold, or none
-- **Button presses** - 1-5, or **No** to fire from the levers alone after half a second
-- **Locked** - restrict a gesture to the locked state only
-- **Secret** turns the three secret modes on and off. While secret is on, the Modes gesture
-  cycles the secret Eco / Drive / Sport set instead of the normal one
-- **Secret OFF** is a second, separate gesture that can only ever *leave* secret mode - it
-  does nothing when secret is already off, so it is a way out that cannot turn it on by
-  mistake
-- **Speed limit** - gestures stop working above **Disable Gestures above** in Setup. The
-  default is 0.1 km/h, which means standstill only; raise it and you can change modes, the
-  headlight or secret mode while riding. **Lock** and **power off** are the exceptions - they
-  are never accepted with the wheel turning, whatever that is set to
-- A gesture whose combination does not include a lever still needs that lever released to
-  match, so let go of the throttle for those
-- **FOC / BLDC** is a separate binding under Headlight. Choose the levers, lock state
-  and number of power-button presses, or choose **Hold** for levers alone. At standstill,
-  perform the gesture and release both levers within two seconds. The controller verifies
-  the switch and waits at least one second before enabling drive. The G30 flashes red
-  **81** for BLDC or **82** for FOC. AppUi shows red **DC** or **FC**. Alarms and controller
-  faults take priority on the dash.
-- This binding is off by default. An enabled four-tap shortcut carries over. Use it
-  on a single controller with both motor modes configured. Each switch flips **Invert
-  Motor Direction**. A power cycle reloads the saved motor settings. Existing bindings
-  take priority if they share the gesture.
-- Turning the scooter on always works, regardless of mapping
-
-### 🔒 Lock & alarm
-- Motor braked when pushed, alarm with beeping and optional siren on gyro or wheel movement
-- The brake and the alarm share one speed threshold, so a wheel nudged by hand is ignored
-  and anything faster is held
-- Configurable thresholds and volume, and an optional "Disable Secret when Locked"
-
-### 🚀 Cruise control
-- Hold a steady speed with the throttle for the configured delay and the scooter keeps it
-- **Cancels on any throttle or brake press** and your live lever takes over the same instant.
-  It does not cancel on speed alone, so a bumpy road or traction control cannot drop it
-- Arms only inside a configurable **min/max speed window** (default 5 - 100 km/h)
-- The Setup switch is a **master switch**: with it off, cruise cannot be turned on from the
-  Control tab, an app or a gesture
-
-### 📱 Control tab
-- Live speed dial with a power sub-dial that scales to the active mode's watt limit times
-  the number of controllers on the bus, and a battery bar carrying charge in the middle
-  with estimated range at whichever end is one solid colour
-- **Four readouts** under the bar. Hold one to pick what it shows: voltage, battery or
-  motor current, controller, motor or battery temperature, battery %, uptime or trip
-  distance. Temperatures flash red above their warning thresholds
-- **Uptime, trip distance and consumption count the ride, not the controller.** Switching
-  the dashboard off and on again starts them over, as a VESC reboot would. The VESC's own
-  totals and the odometer are left alone
-- A disabled function reads as off: with cruise or secret switched off in Setup, its button
-  greys out and stops responding rather than sitting there coloured
-- Buttons for power, lock/unlock, headlight, secret, cruise and mode selection
-
-### 🔗 Third-party app support
-**NineDash**, **m365 Tools** and the **official Segway Ninebot app** connect over the
-dashboard's own BLE module, so no extra hardware or wiring is needed. Tested on a G30,
-including pairing.
-
-- **Live data** - speed, battery %, voltage, current, power, temperature, odometer, trip
-  distance and time, average speed, range, error and alarm codes
-- **Controls** - lock/unlock, headlight, rear light, cruise, speed mode, secret, buzzer and
-  "find my scooter". Apps have no headlight, secret or speed-mode control of their own, so
-  three of theirs are borrowed: **KERS** selects the speed mode, **Walk mode** toggles
-  secret, **Direct power control** toggles the headlight
-- **Battery screen** is populated on Xiaomi - the BMS is emulated
-- **Shutdown from the app** switches the dashboard off, refused above walking pace
-- Can be turned off in **Setup -> Miscellaneous** for the sharpest possible throttle response
-
-### 💡 Lights
-- **Auto headlight** at power on
-- **Rear / brake light** on the servo pin: dim tail light following the headlight (or always
-  on), full or blinking brake light while braking. **Tail Light Brightness** sets how dim,
-  in ten steps from 10 to 100%
-- **Headlight and tail light off when locked**, each on its own switch, restored on unlock
-
-### 🖥️ Dashboard
-- **Idle display** - while standing still the dash speed readout shows battery %, pack
-  voltage, controller or motor temperature instead. Set separately for normal and secret modes
-- **BMS battery %** - a reporting VESC BMS supplies the percentage, and its pack
-  temperature raises the dash warning outside a hot and a cold limit you set
-- **Use Imperial Units** - dash speed, every speed setting and every temperature switch
-  between km/h with °C and mph with °F
-- **Temperature warning icon** with configurable thresholds
-- **Faults reach the dashboard** - the controller's own fault code goes into the dash's
-  error field, so the display flashes it. The number is a **VESC** fault code shown by a
-  dashboard that reads it against the scooter's own table, so read it as a VESC one
-- **Ninebot Max G2** - the handlebar **horn** sounds the dash buzzer, and **holding the turn
-  signal button** for three seconds toggles cruise control
-- A long button press turns the dashboard off
-
-### 💾 Backup
-- **Export** in Setup puts every saved setting on the clipboard as a short block of
-  text - paste it into a note, a file or a message to keep it
-- **Import** takes that text back, fills in every field, and waits for you to press
-  Save. The model is not part of a backup, since it belongs to the unit
-- VESC Tool gives a package no way to write a file on the phone or the desktop, so a
-  backup travels as text rather than as a download
-- ⚠️ **Installing a new version returns every setting to its default**, so export
-  before you update and import afterwards. The model is kept, and the light
-  compensation calibration has to be run again
-
-### 🎚️ Throttle & brake
-- **Legal Throttle Ramp (s)** beside Start Speed sets the time from idle to full dashboard
-  throttle in normal Eco, Drive and Sport. Default 1 second; 0 disables it (maximum 10).
-  It arms on a released lever with the recommended ADC2 brake setup and increasing throttle
-  voltage. Lowering the throttle is immediate. Secret profiles and pin throttle bypass it.
-- **Software ADC** per channel - take throttle from the dashboard and leave brake on a lever
-  wired to the ADC pin, or the other way round
-- **Light compensation** - the headlight sags throttle/brake voltage non-linearly, so this
-  applies an affine correction (offset + gain) rather than a flat offset. A guided wizard in
-  Setup measures it. The motor stays disengaged throughout, so **no stand is needed**
-- **Legal Start Speed** and **Secret Start Speed** in General set the kick-start threshold for each profile. Both inherit the previous shared value on upgrade.
-
-### 🔌 Dashboard power control
-- **ADC1** or **ADC2** switches the dashboard's supply through a MOSFET: **3.3 V on the
-  chosen pin while the scooter is on, 0 V when it is off**
-- Because the pin stays low until the script runs, the dashboard no longer shows error 10
-  while the VESC boots
-- Off by default. The chosen pin is detached from the ADC app, so it stops working as a lever
-  input - on ADC2 that costs the brake, on ADC1 the throttle, unless that lever comes from
-  the dashboard. The UI warns in red when it does
-
-### 🛡️ Robustness
-- **Dash link watchdog** - if the dashboard goes quiet mid-ride the package stops driving the
-  ADC override and drops cruise, so the controller's own command timeout releases throttle
-  and brake. The window follows the measured frame rate, so connecting an app cannot trip it
-- **CAN slaves are told to stop** with the master, rather than holding their last command
-  until it times out
-- **App traffic never delays the levers** - replies are composed in advance and carried
-  inside the dash reply the controller was going to send anyway
-- Hardened UART frame parsing and supervised reader threads
-- Runs from flash; settings stored on the ESC with versioned automatic migrations
-
-## 📋 Requirements
-
-- **VESC firmware 7.00**, from https://vesc-project.com/
-- **A VESC controller.** Not every unit works - if yours misbehaves, that is worth reporting
-- **A supported dashboard** - Xiaomi M365 / 1S / Essential / PRO 2, or Ninebot G30 or Max G2
-
-## 🔧 Setup
-
-### 📦 Install
-
-1. Connect to your VESC in VESC Tool and install this package
-   (**VESC Packages -> Load Custom -> select the .vescpkg**, or from the package store once listed).
-2. **Install the package on every VESC unit.** On dual-motor setups, switch to the second
-   unit via **CAN forwarding** and install it there too - each unit runs its own copy.
-3. Open the package UI (**Navigation Bar -> App UI**), go to the **Setup** tab and select
-   the model **for each unit**:
-   - the unit wired to the dashboard gets its dashboard model (**G30**, **M365/1S/PRO2**
-     or **G2**),
-   - every other unit gets **Slave**.
-4. Choosing a model fills every field with its default, so look them over - or change them -
-   before saving. Nothing is written until you press **Save**.
-5. Press **Save** - the script restarts with the chosen model. The model is stored per unit.
-6. Configure everything else in the **General**, **Modes** and **Setup** tabs and press **Save**.
-
-**Updating:** just install the new package over the old one - your settings are kept and
-migrated automatically. To go back to defaults, use the **Reset** button in the UI - that
-takes the model back to **Slave** as well, so pick it again afterwards.
-
-### ⚙️ Required VESC configuration
-
-The package feeds the throttle and brake from the dashboard into the VESC's ADC app, so a
-few controller settings must be set (in VESC Tool, not the package UI):
-
-**On the dashboard unit (master):**
-
-- **App Settings -> General -> App to Use = `ADC`**
-- **App Settings -> ADC -> General -> Control Type = `Current No Reverse Brake ADC2`**
-- **App Settings -> ADC -> General -> Multiple VESCs Over CAN = `True`** (dual-motor setups)
-- **App Settings -> ADC -> General -> Negative Ramping Time = `0.00 s`** - the dashboard
-  already sends the lever position ten to forty times a second, so a second ramp on top of
-  it only delays what the rider asked for
-- **App Settings -> ADC -> General -> Update Rate = `1000 Hz`** - the package overrides the
-  ADC input as each dash frame arrives, and a slow update rate makes the app read a stale
-  override between frames
-- Keep **Software ADC** enabled in the package **Setup** tab (default) - the dashboard
-  supplies throttle/brake over UART; the package overrides the ADC app inputs. Throttle
-  and brake are switchable separately, so you can take one from the dashboard and leave
-  the other on a lever wired to the ADC pin.
-- For accurate battery % and range, set your pack under
-  **Motor Settings -> Additional Info -> Battery**: type, cell count and Ah.
-
-**On every other unit (slave):**
-
-- **App Settings -> General -> App to Use = `No App`** - a running ADC app on the slave
-  fights the master's commands and causes stuttering.
-
-**Lever detection (throttle/brake "pressed"):**
-
-- **App Settings -> ADC -> Mapping -> `ADC1 Start voltage` / `ADC2 Start voltage`** define
-  where the levers start responding. The package reuses exactly these values to decide when
-  a lever counts as pressed - for gestures, the brake light and cruise cancel - so there is
-  no separate deadband to configure. Map your levers properly in VESC Tool and everything
-  else follows.
-
-**For cruise control (optional):**
-
-- **App Settings -> ADC -> Buttons -> enable `Cruise Control`** (leave it *not* inverted).
-  The package uses the VESC's built-in cruise button, so this must be on.
-
-**For the rear / brake light (optional):**
-
-- **App Settings -> General -> enable `Servo Output`**. The light is driven as PWM on the
-  SERVO/PPM pin, and that pin stays dead until this is enabled - the package can look
-  correctly configured and still produce no light without it.
-- Make sure **App to Use** is not `PPM` (or `PPM and UART`), which would claim the same pin
-  as an input. With `ADC` (as above) the pin is free to drive the light.
-
-After changing controller settings, write the configuration to each unit and power-cycle.
-
-### 🔌 Wiring
-
-![Dashboard connection](screenshots/wiring-dash.svg)
-
-| Qty | Part |
-|---|---|
-| 1 | Capacitor 220 µF, 25 V, low ESR, 105 °C, electrolytic, THT, ±20% |
-| 1 | Capacitor 1 µF, 50 V, X7R, ceramic, THT, ±10% |
-| 1 | Resistor 1 kΩ, 0.25 W, THT |
-| 1 | Clip-on ferrite, 5 mm inner diameter - *optional* |
-
-ℹ️ **Both capacitors are optional** - the connection works without them. They are
-there to stop **phantom button presses**, where the scooter reacts to presses
-nobody made. The **220 µF** across **5V and GND** is a reservoir for current
-spikes, and the **1 µF** across the **green button line and GND** keeps noise off
-it. If you get phantom presses, fit them; if you never do, you can leave them out.
-
-Nothing goes on the yellow UART line. Fit the capacitors as close to the dashboard
-as the wiring allows. The electrolytic is polarised: its **marked leg is the minus
-and goes to GND**, getting that backwards will destroy it. The ferrite clips over
-the whole bundle anywhere along its length.
-
-#### Rear / brake light (optional)
-
-Driven from the **servo/PPM pin** through an N-channel MOSFET (PWM at 200 Hz - dim tail
-light, full brightness brake light).
-Wiring by [Zodiak1993](https://github.com/Zodiak1993/vesc_m365_dash).
-
-Two things must both be set or the light stays dark:
-
-1. **VESC Tool -> App Settings -> General -> `Servo Output` = enabled**
-2. **Setup tab -> `Tail Light Output (Servo/PPM)`** - the master switch. With it off the servo/PPM
-   pin is never touched, so it stays free for something else
-
-> ⚠️ **Check what your VESC's 5V output can supply before wiring it this way.**
-> The dashboard runs from that rail, and a rear/brake light or headlight draws
-> from the same one. On some VESCs it is not enough for all of it. If yours is
-> marginal, power the lights (and/or the dashboard) from a separate step-down
-> converter off the main battery instead, sharing a common ground with the VESC.
-
-![Rear / brake light](screenshots/wiring-taillight.svg)
-
-**Which leg is which.** Hold the MOSFET with the printed face towards you and the
-legs pointing down:
-
-| Leg | | Connects to |
-|---|---|---|
-| 1 - left | Gate | servo output, plus the 10 kΩ down to GND |
-| 2 - middle | Drain | the tail light's negative wire |
-| 3 - right | Source | GND |
-
-The metal tab is internally connected to leg 2 (Drain), so treat it as live and
-don't let it touch anything.
-
-#### Dashboard power control (optional)
-
-Switches the step-down converter that feeds the dashboard, with a P-channel MOSFET
-on the battery side driven from ADC1 or ADC2 - 3.3 V on that pin while the scooter
-is on, 0 V when it is off. The optocoupler keeps the pack away from the VESC's
-3.3 V pin, and the two sides share nothing at all - the step-down's ground goes
-straight to the battery, both optocoupler pins sit on VESC GND.
-
-Set **Setup tab -> `Dashboard Power Pin`** to whichever pin you wired, and leave
-that channel's software ADC off.
-
-![Dashboard power control](screenshots/wiring-dash-power.svg)
-
-| Part | | |
-|---|---|---|
-| Q1 | IRF9540N | P-channel, source to the battery, drain to the step-down |
-| U1 | PC357 | optocoupler, isolates the 3.3 V pin from the pack |
-| D2 | BZX79-C10 | clamps the gate to 10 V below the source |
-| R1 | 10 kΩ | holds the gate at the source, so the default is off |
-| R2 | 27 kΩ | gate pull-down through the optocoupler |
-| R3 | 220 Ω | LED current from the 3.3 V pin |
-
-> ⚠️ **These values are for a 15S pack.** R1 and R2 divide the pack voltage to set
-> how hard the MOSFET is driven, so a different cell count needs different
-> resistors - too low and the MOSFET only partly turns on and overheats.
->
-> **Ceiling is 80 V, and the optocoupler sets it.** While the MOSFET is off its
-> collector sits at the full pack voltage, which is the PC357's limit - so **above
-> 18S the optocoupler has to change too**, not just the resistors. The IRF9540N
-> itself is good to 100 V.
-
-The MOSFET's tab is the Drain and sits at battery voltage - treat it as live.
-
 ## 🙏 Thanks
 
 - **Izuna, AKA13 and Netzpfuscher** - the original VESC dashboard scripts this package
@@ -393,31 +129,3 @@ The MOSFET's tab is the Drain and sits at battery voltage - treat it as live.
 ## 🔗 See Also
 
 https://github.com/Koxx3/SmartESC_STM32_v2 (VESC firmware for Xiaomi ESCs)
-
-## 1.8-pre.5 · Parked music and SHU diagnostics
-
-Install directly over standalone G30-ID V2 or the combined 1.8-pre.2 on the same controller. Back up profiles first and record ID values separately. Keep the current model and skip reset. V2 keeps its original slots. Verify profiles and ID after a reboot. V1, mixed or damaged layouts are unverified. Never clear a recovery marker manually.
-
-- **General → Gestures → FOC / BLDC** supports Off, Hold or 1–5 power button taps, Brake, Throttle and Locked. A hold requires a lever. Release both levers and keep the wheel still. See [Drive diagnostics](DRIVE-DIAGNOSTICS.md).
-- **General → Gestures → Lichthupe** is off by default. Tap and release the brake three times without throttle or button input. Keep each press and gap under 450 ms. The headlight changes once for 250 ms, then follows its normal setting. An already lit headlight goes briefly dark. Avoid using it where continuous illumination is necessary. A profile shortcut starting with two brake taps conflicts and must be changed before enabling Lichthupe.
-- **ID** stores a 14-character serial and DRV, BLE, BMS and BMS2 version fields for Ninebot app replies. Empty serial uses the controller-derived ID. Profile backups omit the ID. The actual firmware is unchanged. SHU connectivity and intermittent Bluetooth read errors require hardware testing.
-
-Keep testing on a secured bench with the drive wheel clear. Check the Lisp console for image-save errors before restarting. No on-road validation has been performed.
-
-### Music
-
-Use a secured bench with the wheel clear, one controller in FOC, dashboard connected, unlocked, both levers neutral. Start with **Music → Demo → Play**. Press Stop before touching the wheel. The motor is energized during playback. Do not ride with the player active. Check image save and available space with `:info` before restarting.
-
-For local import install Python with Tk, run `py -m pip install mido` for MIDI and install FFmpeg on PATH for audio. Run [tools/music.py](tools/music.py) with `py tools/music.py`, choose a file and press **Paste** in Music while the dialog is open. Alternatively, pass a filename on the command line and copy the output. The score is temporary and uses no EEPROM.
-
-- MIDI takes the highest active note, ignores drums on channel 10 and rounds timing to 40 ms for up to 60 seconds.
-- MP3/WAV takes the first 15 seconds at 2.4 kHz, mono, signed 8-bit. Use USB. Timing depends on transport and UI load. Expect gaps and limited fidelity.
-- Playback checks neutral input, FOC and wheel speed. The controller checks for missing playback frames after 300 ms. It requires a fresh Play after interruption. Timing and actual sound have not been verified on hardware.
-
-### SHU diagnostics
-
-Start music with the motor idle. Audio no longer has to meet the motor-switch current, duty and RPM thresholds after starting. Measured speed above 0.1 km/h, input, fault and timeout checks still stop playback.
-
-Ninebot reads 0x73 and 0x74 return the active profile's Sport and Eco settings in tenths of km/h. These are read-only reports. Verify field mapping on the connected G30. The demo screen does not identify registers. The package does not change the Bluetooth advertising name or security state.
-
-For a short diagnostic session while parked, enter `(setq app-trace t)` in the VESC Lisp console. Open Tools once, then try renaming separately. Stop logging with `(setq app-trace nil)`. Only share four-number rows (destination, command, register, requested or written byte count). No write data is logged. Only requests routed to this bridge appear.
