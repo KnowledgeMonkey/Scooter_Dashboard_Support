@@ -97,9 +97,15 @@ Item {
                 dashboard.cfgImport(previous + "\\nnormal 2.5 false")
                 if (!normalCruise || normalCruise.checked || dashboard.cfgLines.ramp !== "ramp 2.5")
                     throw new Error("V2 ramp or cruise backup import")
-                const dashGroup = "display 3562508 54709"
+                for (let d = 0; d < 150; ++d)
+                    if (dashboard.dashNumber(dashboard.dashGlyph(d)) !== d) throw new Error("Dash glyph " + d)
+                if (dashboard.dashGlyph(100) !== "A0" || dashboard.dashGlyph(125) !== "C5" ||
+                    dashboard.dashGlyph(149) !== "E9" || dashboard.dashNumber("a1") !== 101 ||
+                    dashboard.dashNumber("150") >= 0 || dashboard.dashNumber("AA") >= 0)
+                    throw new Error("Extended digits")
+                const dashGroup = "display 26639973 54709"
                 dashboard.applySettingsLine(dashGroup)
-                if (dashboard.packDisplay().join(" ") !== "3562508 54709" ||
+                if (dashboard.packDisplay().join(" ") !== "26639973 54709" ||
                     !findField(dashboard, "animateDash").checked ||
                     findField(dashboard, "rideView").currentIndex !== 3 ||
                     dashboard.cfgExport().indexOf(dashGroup) < 0)
@@ -109,7 +115,7 @@ Item {
                 dashboard.applySettingsLine("display 0 0")
                 if (dashboard.packDisplay().join(" ") !== "0 0") throw new Error("Default dash")
                 dashboard.cfgImport(previous + "\\n" + dashGroup)
-                if (dashboard.packDisplay()[0] !== 3562508) throw new Error("Dash profile restore")
+                if (dashboard.packDisplay()[0] !== 26639973) throw new Error("Dash profile restore")
                 const flash = findField(dashboard, "flashEnabled")
                 if (!flash || flash.checked) throw new Error("Flash default")
                 dashboard.applySettingsLine("flasher true")

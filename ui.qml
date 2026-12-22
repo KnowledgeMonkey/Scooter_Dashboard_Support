@@ -719,12 +719,22 @@ Item {
         queueCode("(save-group '" + name + " (list " + vals.join(" ") + "))")
     }
 
+    // The first glyph represents tens, including A..E. The last is always decimal.
+    function dashNumber(text) {
+        var t = String(text).trim().toUpperCase()
+        if (/^[A-E][0-9]$/.test(t)) return (t.charCodeAt(0) - 55) * 10 + Number(t[1])
+        return /^([0-9]{1,2}|1[0-4][0-9])$/.test(t) ? Number(t) : -1
+    }
+    function dashGlyph(n) {
+        if (n < 0 || n > 149) return "--"
+        return "0123456789ABCDE"[Math.floor(n / 10)] + String(n % 10)
+    }
     function packDisplay() {
-        var intro = bootBattery.checked ? 1 << 21 : 0
+        var intro = bootBattery.checked ? 1 << 24 : 0
         if (animateDash.checked) {
             var fields = [digitA, digitB, digitC]
             for (var i = 0; i < 3; i++)
-                intro |= (1 + Math.min(99, Math.max(0, Math.floor(Number(fields[i].text) || 0)))) << (7 * i)
+                intro |= (1 + dashNumber(fields[i].text)) << (8 * i)
         }
         var flags = beepSteps.valueMask | (rideView.currentIndex << 4) | (cycleTime.currentIndex << 6)
         return [intro, (intro || flags) ? 0xD500 + flags : 0]
@@ -732,18 +742,18 @@ Item {
 
     function unpackDisplay(intro, options) {
         if ((options >>> 8) !== 0xD5) intro = options = 0
-        var valid = intro >= 0 && intro < (1 << 22)
+        var valid = intro >= 0 && intro < (1 << 25)
         var values = []
         for (var i = 0; i < 3; i++) {
-            var value = ((intro >> (7 * i)) & 127) - 1
-            if (value < 0 || value > 99) valid = false
-            values.push(value)
+            var value = ((intro >> (8 * i)) & 255) - 1
+            if (value < 0 || value > 149) valid = false
+            values.push(dashGlyph(value))
         }
         animateDash.checked = valid
         digitA.text = valid ? values[0] : "11"
         digitB.text = valid ? values[1] : "55"
         digitC.text = valid ? values[2] : "88"
-        bootBattery.checked = !!(intro & (1 << 21))
+        bootBattery.checked = !!(intro & (1 << 24))
         beepSteps.valueMask = options & 15
         rideView.currentIndex = (options >> 4) & 3
         cycleTime.currentIndex = (options >> 6) & 3
@@ -1053,6 +1063,11 @@ Item {
     function saveAllSettings() {
         if (!settingsLoaded || saving)
             return
+        if (animateDash.checked && [digitA, digitB, digitC].some(function(item) { return dashNumber(item.text) < 0 })) {
+            swipeView.currentIndex = 7
+            VescIf.emitStatusMessage("Enter 00–99, A0–E9 or 100–149 for each frame.", false)
+            return
+        }
         if (flashEnabled.checked && (packTaps() & 63) === 9) {
             swipeView.currentIndex = 1
             VescIf.emitStatusMessage("Lichthupe conflicts with a profile sequence starting with two brake taps.", false)
@@ -4454,7 +4469,7 @@ Item {
                                     font.bold: true
                                     color: "white"
                                     text: animateDash.checked && dashPreview.step < 3 ?
-                                          String(Number([digitA.text, digitB.text, digitC.text][dashPreview.step]) || 0) :
+                                          root.dashGlyph(root.dashNumber([digitA.text, digitB.text, digitC.text][dashPreview.step])) :
                                           bootBattery.checked ? "78" : "0"
                                 }
                             }
@@ -4477,8 +4492,9 @@ Item {
                                         id: digitA
                                         text: "11"
                                         Layout.fillWidth: true; Layout.preferredWidth: 1
-                                        maximumLength: 2; validator: IntValidator { bottom: 0; top: 99 }
-                                        inputMethodHints: Qt.ImhDigitsOnly
+                                        maximumLength: 3
+                                        inputMethodHints: Qt.ImhUppercaseOnly | Qt.ImhNoPredictiveText
+                                        color: root.dashNumber(text) < 0 ? root.cWarnInk : root.cInk
                                         horizontalAlignment: TextInput.AlignHCenter
                                         selectByMouse: true
                                         background: Rectangle { radius: 8; color: root.cCtl; implicitHeight: 38 }
@@ -4487,8 +4503,9 @@ Item {
                                         id: digitB
                                         text: "55"
                                         Layout.fillWidth: true; Layout.preferredWidth: 1
-                                        maximumLength: 2; validator: IntValidator { bottom: 0; top: 99 }
-                                        inputMethodHints: Qt.ImhDigitsOnly
+                                        maximumLength: 3
+                                        inputMethodHints: Qt.ImhUppercaseOnly | Qt.ImhNoPredictiveText
+                                        color: root.dashNumber(text) < 0 ? root.cWarnInk : root.cInk
                                         horizontalAlignment: TextInput.AlignHCenter
                                         selectByMouse: true
                                         background: Rectangle { radius: 8; color: root.cCtl; implicitHeight: 38 }
@@ -4497,12 +4514,18 @@ Item {
                                         id: digitC
                                         text: "88"
                                         Layout.fillWidth: true; Layout.preferredWidth: 1
-                                        maximumLength: 2; validator: IntValidator { bottom: 0; top: 99 }
-                                        inputMethodHints: Qt.ImhDigitsOnly
+                                        maximumLength: 3
+                                        inputMethodHints: Qt.ImhUppercaseOnly | Qt.ImhNoPredictiveText
+                                        color: root.dashNumber(text) < 0 ? root.cWarnInk : root.cInk
                                         horizontalAlignment: TextInput.AlignHCenter
                                         selectByMouse: true
                                         background: Rectangle { radius: 8; color: root.cCtl; implicitHeight: 38 }
                                     }
+                                }
+                                Label {
+                                    visible: animateDash.checked
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.cDim
+                                    text: "00–99 or A0–E9. A0 = 100, C5 = 125, E9 = 149. Glyphs depend on the BLE firmware."
                                 }
                                 Switch { id: bootBattery; text: "Show battery % at startup" }
                                 Label { text: "Startup beeps"; font.bold: true }
@@ -4567,7 +4590,7 @@ Item {
                                     visible: rideView.currentIndex !== 0
                                     Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.cAccent
                                     text: rideView.currentIndex === 1 ? "Speed alternates with 0 for 0.25 s each second." :
-                                          "Power is absolute battery power. 42 means 420 W. Maximum 99. The printed speed unit stays visible."
+                                          "Battery power ×10 W. 42 = 420 W, A0 = 1000 W. Capped at E9 (1490 W). Includes regen. The speed unit stays visible."
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true

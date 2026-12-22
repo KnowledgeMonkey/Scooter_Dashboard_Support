@@ -268,6 +268,7 @@
     (var mark (eeprom-read-i 119))
     (setq v2-layout (= (or (eeprom-read-i 72) 0) 7202))
     (if (and (not v2-layout) (eq (eeprom-read-i 0) settings-version)
+             (!= (shr (or (eeprom-read-i 112) 0) 8) 0xD5) ; pre.7 combined display settings
              (eeprom-read-f 111)
              (or (and (not word) (not mark))
                  (and word (>= word 0x3030) (<= word 0x5a5a) (> (or (eeprom-read-i 118) 0) 1))
@@ -1247,7 +1248,7 @@
     )
 )
 
-; Three 7-bit intro numbers stored as value+1. Bit 21 adds a battery page.
+; Three bytes stored as value+1 (100 = A0, 125 = C5). Bit 24 adds a battery page.
 ; Options: low nibble = four start beeps, bits 4..5 = riding view,
 ; bits 6..7 = time per cycling page minus one second.
 (defun dash-value (speed idle age) {
@@ -1255,14 +1256,14 @@
     (var mode (bitwise-and (shr dash-options 4) 3))
     (var page (mod (to-i (/ age (+ 1 (bitwise-and (shr dash-options 6) 3)))) 4))
     (cond
-        ((and idle (< frame 3) (> (bitwise-and dash-intro 127) 0))
-            (- (bitwise-and (shr dash-intro (* 7 frame)) 127) 1))
-        ((and idle (< frame 6) (> dash-intro 2097151)) (rnd cur-batt))
+        ((and idle (< frame 3) (> (bitwise-and dash-intro 255) 0))
+            (- (bitwise-and (shr dash-intro (* 8 frame)) 255) 1))
+        ((and idle (< frame 6) (> dash-intro 16777215)) (rnd cur-batt))
         ((and idle (if unlock show-batt-idle-secret show-batt-in-idle))
             (rnd (match (to-i (if (= idle-display 6) page idle-display))
                 (1 cur-vin) (2 cur-fet-max) (3 cur-mot-max) (4 cur-range) (5 (abs cur-amps)) (_ cur-batt))))
         ((and (= mode 1) (= (mod (to-i (* age 4)) 4) 3)) 0)
-        ((or (= mode 2) (and (= mode 3) (= (mod page 2) 1))) (bounded (rnd (/ (abs (* cur-vin cur-amps)) 10)) 0 99))
+        ((or (= mode 2) (and (= mode 3) (= (mod page 2) 1))) (rnd (/ (abs (* cur-vin cur-amps)) 10)))
         (t speed))
 })
 
@@ -1310,7 +1311,7 @@
             (cond (lock 0)
                   ((and cruising (< (secs-since cruise-shown-time) 3)) 125)
                   ((or off (!= error-code 0)) disp-speed)
-                  (t (bounded (dash-value disp-speed (<= current-speed 1) age) 0 100))))
+                  (t (bounded (dash-value disp-speed (<= current-speed 1) age) 0 149))))
         ; The stock G30 renders the fault byte in red. Actual alarms and faults take priority.
         (bufset-u8 tx-frame (+ tx-base 5)
             (if (and (= model 0) (not off) (= error-code 0)
