@@ -25,7 +25,6 @@
 (def brk-idx 6) ; brake byte in uart-buf
 (def beep-time (systime)) ; when the last beep byte actually went out
 (def rx-gap-avg 0.05) ; running average gap between lever frames
-(def flash-at nil)
 (def can-ids '())
 (def cur-bms-temp -100.0) ; no BMS reporting
 (def cur-cells 10)
@@ -46,7 +45,7 @@
     (4 rx-pre speedmode calib-slots)
     (-1 flash-step tap-key gyro-src)
     (1 min-speed secret-start-speed rx-o)
-    (false music-time music-data ramp-ready lamp-sent)
+    (false flash-at last-app-error v2-layout last-button-state app-trace music-time music-data ramp-ready lamp-sent)
     (true entry-click-ok entry-hold-ok lever-armed cruise-blocked)
     (0 last-alarm-code drive-tick drive-notice drive-notice-time slip-time
         rx-sub tx-hdr-sum press-time presses alarm alarm-time feedback
@@ -252,7 +251,6 @@
 (def speed-settings '(min-speed-kmh secret-start-kmh button-speed-kmh eco-speed-kmh drive-speed-kmh
     sport-speed-kmh secret-eco-speed-kmh secret-drive-speed-kmh secret-sport-speed-kmh))
 
-(def last-button-state false)
 
 ; assoc walks the table, so it is asked once and the slot and type read off the
 ; one answer - a settings load is ninety of these
@@ -261,7 +259,6 @@
 ; every bool saved as false came back as "never written" and was replaced by its
 ; default. Any bool defaulting to true could therefore never be turned off.
 ; 'unset is what an empty slot answers now, and nothing else can collide with it.
-(def v2-layout nil)
 (def motor-slot 119)
 ; V2 always initializes secret start at 111. Combined initializes 115 instead.
 ; An untouched serial has no words, a cleared serial has zero words.
@@ -297,7 +294,7 @@
         (var d (setting-row name))
         (var ty (second d))
         (var v (if (eq ty 'f) (eeprom-read-f (first d)) (eeprom-read-i (first d))))
-        (if (eq v nil) 'unset (if (eq ty 'b) (!= v 0) v))
+        (if (not v) 'unset (if (eq ty 'b) (!= v 0) v))
     }
 )
 
@@ -324,7 +321,7 @@
         ; write locks interrupts, and the one that fills an emulation page erases
         ; 16 KB behind them - a dash left unanswered for much over 200 ms powers
         ; itself off, and a model change can put ninety of these in a row.
-        (if (if (eq cur nil) (!= new dflt) (!= cur new))
+        (if (!= new (or cur dflt))
             {
                 (if (eq ty 'f) (eeprom-store-f addr new) (eeprom-store-i addr new))
                 (sleep 0.05)
@@ -334,7 +331,7 @@
 )
 
 (defun valid-model (m) ; an empty slot answers 'unset
-    (and (not-eq m 'unset) (not-eq m nil) (>= m 0) (<= m 3))
+    (and (not-eq m 'unset) m (>= m 0) (<= m 3))
 )
 
 (defun restore-defaults ()
@@ -345,7 +342,7 @@
         (write-setting 'model 2)
         (loopforeach s setting-defs
             (let ((n (ix s 0)))
-                (if (not (or (eq n 'model) (eq n 'ver-code)))
+                (if (not (member n '(model ver-code)))
                     (write-setting n (ix s 3)))))
     }
 )
@@ -736,7 +733,6 @@
 )
 
 
-(def last-app-error nil)
 (defun app-check (stage result)
     (if (eq (first result) 'exit-error) (setq last-app-error stage)))
 
@@ -923,7 +919,7 @@
         (if (not ramp-ready) {
             (if (or (> throttle (+ start (* adc-touch (- end start)))) off lock (not-eq calib-stage 'idle))
                 (setq ramp-rest-since nil)
-                (if (eq ramp-rest-since nil)
+                (if (not ramp-rest-since)
                     (setq ramp-rest-since (systime))
                     (if (and (> (secs-since ramp-rest-since) 0.2)
                              (<= (get-adc-decoded 0) adc-touch))
@@ -1496,7 +1492,7 @@
             (setq app-pend false)
             (seal-dash-frame)
             (var dl (buflen tx-frame))
-            (if (or (eq ab nil) (!= (bufget-u8 ab 0) 0x5a))
+            (if (or (not ab) (!= (bufget-u8 ab 0) 0x5a))
                 {
                     (var both app-pend2)
                     (setq app-pend2 false)
@@ -1717,8 +1713,7 @@
             (bufset-u8 buf 5 0x05)
             (bufset-u8 buf 6 reg)
             (bufset-u8 buf 7 1)
-            (setq crc (bitwise-xor crc 0xFFFF))
-            (bufset-u16 buf 8 crc 'little-endian)
+            (bufset-u16 buf 8 (bitwise-xor crc 0xFFFF) 'little-endian)
             (uart-write buf)
             })
             (free buf)
@@ -1801,6 +1796,9 @@
 (defun app-frame (dev src cmd reg len)
     (let ((xm (= model 1)))
         (let ((p (if xm 3 4)) (n (if xm (- len 2) len)))
+            {
+            ; Temporary console diagnostics, no payloads or identifiers.
+            (if app-trace (print (list dev cmd reg (if (and (= cmd 1) (> n 0)) (bufget-u8 uart-buf p) n))))
             (if (= cmd 0x01)
                 ; a read carries the wanted byte count as its only payload byte;
                 ; some requests omit it entirely, and then one register is meant
@@ -1819,7 +1817,7 @@
                     )
                     (if (not xm) (nb-ack dev src reg))
                 }
-            )
+            )}
         )
     )
 )
@@ -1888,7 +1886,7 @@
         (trap ; a parse error must not kill the reader thread
             (loopwhile t
                 (let ((len (read-frame)))
-                    (if (not-eq len nil)
+                    (if len
                         (let ((cmd (bufget-u8 uart-buf (+ 1 rx-o)))
                               (dev (bufget-u8 uart-buf rx-o)))
                             (cond
@@ -2052,20 +2050,23 @@
 
 (defun lock-if-stopped () (if (at-standstill) (toggle-lock)))
 
-(defun drive-stopped ()
+(defun parked ()
     (and (not off) (= alarm 0) (not cruising) (eq calib-stage 'idle)
-         (at-standstill) (<= (abs (get-rpm)) 2) (= (get-fault) 0) (app-adc-range-ok)))
+         (at-standstill) (= (get-fault) 0) (app-adc-range-ok)))
 
-(defun drive-idle ()
-    (and (drive-stopped) (<= (abs (get-current)) 0.5) (<= (abs (get-duty)) 0.01)
+(defun drive-stopped () (and (parked) (<= (abs (get-rpm)) 2)))
+(defun idle-inputs (playing)
+    (and (if playing (parked)
+             (and (drive-stopped) (<= (abs (get-current)) 0.5) (<= (abs (get-duty)) 0.01)))
          (= (gesture-levers true) 0)
          (or (not software-adc) (<= thr-corr-v (conf-get 'adc-v1-start)))
          (= (get-adc-decoded 0) 0) (= (get-adc-decoded 1) 0)))
 
 ; Only an explicit start arms playback. Keep the sample buffer rooted until firmware stops.
+(defun drive-idle () (idle-inputs nil))
 (defun music-ok ()
     (and (not (or lock drive-hold last-button-state (can-devs))) (< (secs-since last-rx) 0.3)
-         (= (conf-get 'motor-type) 2) (drive-idle)))
+         (= (conf-get 'motor-type) 2) (idle-inputs music-time)))
 (defun music-stop ()
     (if music-time { (foc-play-stop) (setq music-time nil) (send-data "music stop") }))
 (defun music-watch (down)
@@ -2580,8 +2581,7 @@
 
             (if (= model 1) {
                 (define tx-frame (array-create 14))
-                (bufset-u16 tx-frame 0 0x55AA) ;Xiaomi protocol
-                (bufset-u16 tx-frame 2 0x0821)
+                (bufset-u32 tx-frame 0 0x55AA0821)
                 (bufset-u16 tx-frame 4 0x6400) ; Packet is from ESC to BLE
                 (setq rx-hdr 0x55aa)
                 (setq rx-pre 1)
@@ -2594,13 +2594,11 @@
                 (define tx-frame (array-create (if (= model 3) 17 15)))
                 (bufset-u16 tx-frame 0 0x5AA5) ;Ninebot protocol
                 (bufset-u8 tx-frame 2 (if (= model 3) 0x08 0x06)) ;Payload length
-                (bufset-u16 tx-frame 3 0x2021) ; Packet is from ESC to BLE
-                (bufset-u16 tx-frame 5 0x6400) ; Packet is from ESC to BLE
+                (bufset-u32 tx-frame 3 0x20216400) ; Packet is from ESC to BLE
                 ; the G2 reply carries two more payload bytes - what they mean is
                 ; not known, these are what a stock G2 sends once it has booted
                 (if (= model 3) {
-                    (bufset-u8 tx-frame 13 0x04)
-                    (bufset-u8 tx-frame 14 0x91)
+                    (bufset-u16 tx-frame 13 0x0491)
                 })
             })
 
